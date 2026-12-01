@@ -16,7 +16,7 @@ class PublicationSafetyTests(unittest.TestCase):
             '.env', 'plugins/test-plugin/.env', 'plugins/test-plugin/.env.local',
             '.config/mobilerun/local-mcp.json', 'local-mcp.json', 'credentials.json',
         )
-        public = ('plugins/test-plugin/.env.example', 'shared/onboarding-first-device.md')
+        public = ('plugins/test-plugin/.env.example', 'plugins/claude/skills/onboarding/SKILL.md')
         for name in (*ignored, *public):
             with self.subTest(path=name):
                 result = subprocess.run(

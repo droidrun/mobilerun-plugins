@@ -10,7 +10,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from scripts.sync_skills import _regular_file, check, REFERENCE_FILES
+from scripts.sync_skills import CANONICAL, SKILL_FILES, _regular_file, check
 
 VERSION = '0.4.0'
 ARTIFACTS = ('test-plugin-openai.zip', 'test-plugin-claude.zip')
@@ -54,9 +54,10 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
     config = {'mcpServers': {'mobilerun-tunnel-test' if claude else 'test-plugin': server}}
     if not claude:
         config = {'$schema': 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json', **config}
-    shared = _regular_file(ROOT, 'shared/onboarding-first-device.md').read_text()
-    shared = shared.replace('Reconnect in the host and complete browser sign-in.',
-                            'Check that the private credential bridge is running; no client login is used.')
+    canonical = _regular_file(ROOT, f'{CANONICAL}/onboarding/SKILL.md').read_bytes()
+    frontmatter = re.match(rb'\A---\r?\n.*?\r?\n---\r?\n', canonical, flags=re.DOTALL)
+    if not frontmatter or not canonical[frontmatter.end():].strip():
+        raise ValueError('Canonical onboarding must have frontmatter and a nonempty body')
     onboarding = (
         '---\nname: onboarding\ndescription: Use when checking the Mobilerun tunnel test '
         'connection, finding devices, or setting up a first phone.\n---\n\n'
@@ -67,8 +68,7 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
         'Anyone with this URL can access the exposed tools as the owner, including phone control and '
         'credit-consuming operations. The tunnel is temporary. If tools are unavailable, report that '
         'host tool attachment is unverified; do not infer a dead tunnel or successful connection.\n\n'
-        + shared
-    )
+    ).encode() + canonical[frontmatter.end():]
     host = 'Claude' if claude else 'ChatGPT Work'
     readme = (
         f'# {host} remote MCP test plugin\n\nVersion: {VERSION}.\n\nEndpoint: `{url}`\n\n'
@@ -93,9 +93,8 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
         '.mcp.json' if claude else 'mcp.json': (json.dumps(config, indent=2) + '\n').encode(),
         'README.md': readme.encode(),
         'LICENSE': _regular_file(source, 'LICENSE').read_bytes(),
-        'skills/onboarding/SKILL.md': onboarding.encode(),
-        'skills/mobile-tasks/SKILL.md': _regular_file(source, 'skills/mobile-tasks/SKILL.md').read_bytes(),
-        **{name: _regular_file(source, name).read_bytes() for name in REFERENCE_FILES},
+        **{name: onboarding if name == 'skills/onboarding/SKILL.md' else _regular_file(source, name).read_bytes()
+           for name in SKILL_FILES},
     }
 
 

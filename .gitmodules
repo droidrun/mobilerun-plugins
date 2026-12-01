@@ -1,0 +1,3 @@
+[submodule "vendor/mobilerun-skills"]
+	path = vendor/mobilerun-skills
+	url = https://github.com/droidrun/skills.git

@@ -41,6 +41,19 @@ See the [provider overview](docs/providers.md) for package formats and verificat
 
 ## Check locally
 
+### Sync the bundled skills
+
+Edit `onboarding` and `mobile-tasks` in [droidrun/skills](https://github.com/droidrun/skills), not in the plugin folders. The plugin folders keep byte-for-byte copies so Git marketplace installs don't need the submodule. From this repository root:
+
+```bash
+python3 scripts/sync_skills.py          # Initialize the submodule if needed and copy the pinned skills
+python3 scripts/sync_skills.py --check  # Check pin and all five bundles without fetching or writing
+```
+
+To move the pin, run `python3 scripts/sync_skills.py --ref <full-sha-or-branch>`. Review the reported commit, then stage the new gitlink and generated copies together before running `--check`. The script never stages changes and refuses to reset a dirty or already-advanced checkout. ZIP builders need the canonical files for parity checks, but never invoke Git.
+
+### Build and validate the packages
+
 The production provider packages need no dependency installation or compilation. ZIPs are generated locally and are not committed. Build the four production archives independently of Test Plugin:
 
 ```bash

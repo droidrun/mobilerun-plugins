@@ -8,12 +8,11 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.sync_skills import check as check_shared_skills
-from scripts.sync_skills import _regular_file, _replace_section, REFERENCE_FILES
+from scripts.sync_skills import SKILL_FILES
 DISTRIBUTION_FILES = (
     'plugin.json', 'mcp.json', 'README.md', 'LICENSE',
     'scripts/local-mcp.mjs', 'scripts/setup-local-auth.mjs',
-    'skills/onboarding/SKILL.md', 'skills/mobile-tasks/SKILL.md',
-    *REFERENCE_FILES,
+    *SKILL_FILES,
 )
 
 
@@ -59,28 +58,12 @@ def main(argv=None) -> int:
     parser.add_argument('--output', type=Path, default=ROOT / 'zip/test-plugin.zip')
     args = parser.parse_args(argv)
     try:
-        pending = check_shared_skills(ROOT)
+        pending = check_shared_skills(ROOT, providers=(args.package,))
     except (OSError, ValueError) as error:
         print(f'Shared skill check failed: {error}', file=sys.stderr)
         return 1
     if pending:
         print('Shared skills are out of sync; run python3 scripts/sync_skills.py', file=sys.stderr)
-        return 1
-    try:
-        onboarding = _regular_file(args.package, 'skills/onboarding/SKILL.md').read_text()
-        canonical = _regular_file(ROOT, 'shared/onboarding-first-device.md').read_text()
-        if onboarding != _replace_section(onboarding, canonical, str(args.package)):
-            raise ValueError('Selected package shared skills are out of sync')
-        for skill in ('mobile-tasks',):
-            content = _regular_file(args.package, f'skills/{skill}/SKILL.md').read_text()
-            expected = _regular_file(ROOT, f'shared/skills/{skill}/SKILL.md').read_text()
-            if content != expected:
-                raise ValueError('Selected package shared skills are out of sync')
-        for name in REFERENCE_FILES:
-            if _regular_file(args.package, name).read_bytes() != _regular_file(ROOT, f'shared/{name}').read_bytes():
-                raise ValueError('Selected package shared skills are out of sync')
-    except (OSError, ValueError) as error:
-        print(f'Shared skill check failed: {error}', file=sys.stderr)
         return 1
     package_plugin(args.package, args.output)
     print(f'Built {args.output.name}: {len(DISTRIBUTION_FILES)} runtime files, {args.output.stat().st_size:,} bytes')

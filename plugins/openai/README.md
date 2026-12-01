@@ -6,7 +6,7 @@ A portable plugin for ChatGPT and Codex with one hosted Mobilerun MCP connection
 
 - `plugin.json`: portable identity and OpenAI presentation, onboarding, and draft review cases.
 - `mcp.json`: one Streamable HTTP server at `https://cloud.mobilerun.ai/api/mcp/openai`.
-- `skills/onboarding/SKILL.md`: host-specific connection recovery plus synchronized Android and iOS device guidance.
+- `skills/onboarding/SKILL.md`: portable connection recovery and Android and iOS first-device guidance.
 - `skills/mobile-tasks/SKILL.md`: device and app work, direct control, bounded tasks, results, and recovery.
 - `skills/mobile-tasks/references/`: on-demand task, device-control, and feature guidance.
 - `assets/logo.svg`: existing 256×256 Mobilerun logo from `droidrun/mobilerun-mcp/assets/logo.svg`.
@@ -27,7 +27,7 @@ For a separate repository marketplace source, the documented CLI route is `codex
 
 ### Test the hosted MCP in ChatGPT web
 
-Go to [Plugins](https://chatgpt.com/plugins), select the plus button > **Add custom MCP server**, enter the hosted endpoint, and follow browser OAuth before **Create as a plugin**. This tests the hosted MCP connection.
+Go to [Plugins](https://chatgpt.com/plugins), select the plus button > **Add custom MCP server**, enter the hosted endpoint, and follow browser OAuth before **Create as a plugin**. This tests the hosted MCP connection; install the full bundle to load the skills too. If the host requires administrator approval, resolve it before using Mobilerun tools.
 
 ## Credits, costs, and data
 

@@ -36,7 +36,7 @@ Cursor's [April 2026 staff response](https://forum.cursor.com/t/cursor-plugin-su
 
 ## Provenance and license
 
-Based on the Cursor plugin from droidrun/mobilerun-mcp. See the [Mobilerun MCP documentation](https://docs.mobilerun.ai/mcp-server). The MCP URL and README were updated November 5, 2026 to use the API endpoint and document installation and verification boundaries. Shared onboarding and mobile-tasks skills were added November 6, 2026. The upstream Apache-2.0 license and attribution are retained; this package is not relicensed under the surrounding repository's MIT license.
+Based on the Cursor plugin from droidrun/mobilerun-mcp. See the [Mobilerun MCP documentation](https://docs.mobilerun.ai/mcp-server). The MCP URL and README were updated November 5, 2026 to use the API endpoint and document installation and verification boundaries. Shared onboarding and mobile-tasks skills were added November 6, 2026. The upstream Apache-2.0 package license and attribution are retained. The two skills carry their own MIT notices.
 
 Support: <https://docs.mobilerun.ai/support>
 

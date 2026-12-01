@@ -3,10 +3,10 @@ from pathlib import Path
 import re
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
-MOBILE = ROOT / 'shared/skills/mobile-tasks/SKILL.md'
-FEATURES = ROOT / 'shared/skills/mobile-tasks/references/features.md'
-ONBOARDING = ROOT / 'shared/onboarding-first-device.md'
+CANONICAL = Path(__file__).resolve().parents[1] / 'vendor/mobilerun-skills'
+MOBILE = CANONICAL / 'mobile-tasks/SKILL.md'
+FEATURES = CANONICAL / 'mobile-tasks/references/features.md'
+ONBOARDING = CANONICAL / 'onboarding/SKILL.md'
 
 
 class FeatureRequirementsTests(unittest.TestCase):
@@ -42,9 +42,8 @@ class FeatureRequirementsTests(unittest.TestCase):
         self.assertIn('https://docs.mobilerun.ai/mcp-server', mobile)
         self.assertRegex(mobile, r'only (?:offer|share).{0,180}confirmed entitlement limitation')
 
-    def test_mobile_remains_compact_and_no_new_shared_skill(self):
+    def test_mobile_remains_compact(self):
         self.assertLessEqual(len(MOBILE.read_text().split()), 1100)
-        self.assertEqual([p.parent.name for p in (ROOT / 'shared/skills').glob('*/SKILL.md')], ['mobile-tasks'])
 
     def test_reviewed_scope_and_recovery_guards(self):
         mobile = FEATURES.read_text().lower()

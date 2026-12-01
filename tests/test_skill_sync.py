@@ -1,147 +1,307 @@
-"""Safety and CLI contracts for synchronizing canonical provider skills."""
+"""Offline contracts for canonical skill synchronization and Git safety."""
 from contextlib import redirect_stderr, redirect_stdout
-import importlib
 from io import StringIO
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import unittest
 from unittest import mock
 
-sync = importlib.import_module('scripts.sync_skills')
-package_test = importlib.import_module('scripts.package_test_plugin')
+from scripts import sync_skills as sync
+
+PIN = 'a' * 40
+NEXT = 'b' * 40
+VENDOR = 'vendor/mobilerun-skills'
+PROVIDERS = ('claude', 'cursor', 'openai', 'openclaw', 'test-plugin')
+FILES = ('onboarding/SKILL.md', 'onboarding/LICENSE', 'mobile-tasks/SKILL.md',
+         'mobile-tasks/LICENSE', 'mobile-tasks/references/tasks.md',
+         'mobile-tasks/references/device-controls.md', 'mobile-tasks/references/features.md')
 
 
 class SkillSyncTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name)
-        (self.root / 'shared').mkdir()
-        (self.root / 'shared/onboarding-first-device.md').write_text('Canonical onboarding')
-        for name in sync.SKILLS:
-            canonical = self.root / f'shared/skills/{name}/SKILL.md'
-            canonical.parent.mkdir(parents=True, exist_ok=True)
-            canonical.write_text(f'Canonical {name}')
-        for name in sync.REFERENCE_FILES:
-            reference = self.root / 'shared' / name
-            reference.parent.mkdir(parents=True, exist_ok=True)
-            reference.write_text(f'Canonical {name}')
-        for provider in sync.PROVIDERS:
-            onboarding = self.root / f'plugins/{provider}/skills/onboarding/SKILL.md'
-            onboarding.parent.mkdir(parents=True)
-            onboarding.write_text(f'Host intro\n{sync.START}\nold content\n{sync.END}\nHost outro\n')
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.vendor = self.root / VENDOR
+        self.pin = self.head = PIN
+        self.git_root = self.vendor
+        self.checkout_head = NEXT
+        self.fetched = None
+        self.dirty = ''
+        self.overlay_matches_pin = True
+        self.calls = []
+        self.seed_checkout()
+        for provider in PROVIDERS:
+            self.target(provider).parent.mkdir(parents=True)
+            self.target(provider).write_bytes(b'old')
 
-    def tearDown(self):
-        self.temp.cleanup()
+    def seed_checkout(self):
+        self.vendor.mkdir(parents=True, exist_ok=True)
+        (self.vendor / '.git').touch()
+        for name in FILES:
+            source = self.vendor / name
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_bytes(f'{name}\r\n'.encode())
 
-    def test_sync_repairs_stale_copies_and_check_then_passes(self):
-        pending = sync.synchronize(self.root)
-        self.assertEqual(len(pending), 10 + len(sync.PROVIDERS) * len(sync.REFERENCE_FILES))
-        self.assertEqual(sync.check(self.root), [])
-        for provider in sync.PROVIDERS:
-            text = (self.root / f'plugins/{provider}/skills/onboarding/SKILL.md').read_text()
-            self.assertIn(f'{sync.START}\nCanonical onboarding\n{sync.END}', text)
-            for name in sync.SKILLS:
-                self.assertEqual((self.root / f'plugins/{provider}/skills/{name}/SKILL.md').read_text(),
-                                 f'Canonical {name}')
+    def target(self, provider='claude', name='onboarding/SKILL.md'):
+        return self.root / 'plugins' / provider / 'skills' / name
 
-    def test_reference_files_sync_and_check_drift(self):
-        source = self.root / 'shared/skills/mobile-tasks/references/tasks.md'
-        source.write_text('Task guidance')
+    def fake_git(self, cmd, **kwargs):
+        if cmd[:2] != ['git', '--no-optional-locks']:
+            self.fail(f'Unexpected command: {cmd!r}')
+        args = tuple(cmd[2:])
+        cwd = kwargs['cwd']
+        self.calls.append((cwd, args))
+        if cwd == self.root and args == ('ls-files', '--stage', '--', VENDOR):
+            value = f'160000 {self.pin} 0\t{VENDOR}\n' if self.pin else ''
+        elif cwd == self.root and args == ('submodule', 'update', '--init', '--', VENDOR):
+            self.seed_checkout()
+            value = ''
+        elif cwd == self.vendor:
+            if args == ('rev-parse', '--show-toplevel'):
+                value = f'{self.git_root}\n'
+            elif args == ('rev-parse', '--verify', 'HEAD^{commit}'):
+                value = f'{self.head}\n'
+            elif args == ('status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none'):
+                value = self.dirty
+            elif args == ('ls-tree', '--full-tree', self.pin, '--', *FILES):
+                value = '\n'.join(f'100644 blob {PIN}\t{path}' for path in FILES)
+            elif args == ('hash-object', '--no-filters', '--', *FILES):
+                first = PIN if self.overlay_matches_pin else NEXT
+                value = '\n'.join([first, *([PIN] * (len(FILES) - 1))])
+            elif args in [('fetch', '--no-tags', '--no-recurse-submodules', '--', 'origin', ref)
+                          for ref in ('refs/heads/reviewed', PIN)]:
+                self.fetched = PIN if args[-1] == PIN else NEXT
+                value = ''
+            elif args == ('check-ref-format', 'refs/heads/reviewed'):
+                value = ''
+            elif args == ('rev-parse', '--verify', 'FETCH_HEAD^{commit}'):
+                value = f'{self.fetched}\n'
+            elif args == ('checkout', '--detach', '--no-overwrite-ignore', '--no-recurse-submodules', self.fetched):
+                self.head = self.checkout_head
+                value = ''
+            else:
+                self.fail(f'Unexpected submodule command: {args!r}')
+        else:
+            self.fail(f'Unexpected Git command: {cwd} {args!r}')
+        return subprocess.CompletedProcess(cmd, 0, stdout=value, stderr='')
+
+    def run_sync(self, *args):
+        stdout, stderr = StringIO(), StringIO()
+        with (mock.patch.object(sync, 'ROOT', self.root),
+              mock.patch('subprocess.run', side_effect=self.fake_git),
+              redirect_stdout(stdout), redirect_stderr(stderr)):
+            try:
+                result = sync.main(args)
+            except SystemExit as error:
+                result = error.code
+        return result, stdout.getvalue() + stderr.getvalue()
+
+    def assert_no_git_writes(self):
+        self.assertFalse(any(args[0] in ('fetch', 'checkout', 'submodule') for _, args in self.calls),
+                         self.calls)
+
+    def test_default_init_copies_exact_bytes_and_notices(self):
+        for path in sorted(self.vendor.rglob('*'), reverse=True):
+            path.rmdir() if path.is_dir() else path.unlink()
+        result, output = self.run_sync()
+        self.assertEqual(result, 0, output)
+        self.assertIn((self.root, ('submodule', 'update', '--init', '--', VENDOR)), self.calls)
+        for provider in PROVIDERS:
+            for name in FILES:
+                self.assertEqual(self.target(provider, name).read_bytes(), f'{name}\r\n'.encode())
+
+    def test_ref_advance_refuses_default_reset_until_index_matches(self):
+        result, output = self.run_sync('--ref', 'reviewed')
+        self.assertEqual(result, 0, output)
+        self.assertIn(NEXT, output)
+        self.assertIn('gitlink', output)
+        self.assertEqual(self.head, NEXT)
+        snapshot = self.target().stat().st_mtime_ns
+        self.calls.clear()
+        result, output = self.run_sync()
+        self.assertEqual(result, 1, output)
+        self.assertIn('gitlink', output)
+        self.assert_no_git_writes()
+        self.pin = NEXT
+        result, output = self.run_sync()
+        self.assertEqual(result, 0, output)
+        self.assert_no_git_writes()
+        self.assertEqual(self.target().stat().st_mtime_ns, snapshot)
+
+    def test_explicit_sha_fetches_and_verifies_detached_head(self):
+        self.checkout_head = PIN
+        result, output = self.run_sync('--ref', PIN)
+        self.assertEqual(result, 0, output)
+        self.assertIn((self.vendor, ('fetch', '--no-tags', '--no-recurse-submodules', '--', 'origin', PIN)),
+                      self.calls)
+        self.assertIn((self.vendor, ('checkout', '--detach', '--no-overwrite-ignore', '--no-recurse-submodules', PIN)),
+                      self.calls)
+
+    def test_same_sha_dirty_checkout_refuses_before_fetch(self):
+        for status in (' M onboarding/SKILL.md\n', '?? untracked\n'):
+            with self.subTest(status=status):
+                self.dirty = status
+                result, output = self.run_sync('--ref', PIN)
+                self.assertEqual(result, 1, output)
+                self.assertIn('dirty', output)
+                self.assert_no_git_writes()
+                self.assertEqual(self.target().read_bytes(), b'old')
+
+    def test_wrong_root_or_post_switch_commit_protects_copies(self):
+        self.git_root = self.root
+        result, output = self.run_sync()
+        self.assertEqual(result, 1, output)
+        self.assertIn('root', output)
+        self.assert_no_git_writes()
+        self.git_root = self.vendor
+        self.checkout_head = PIN
+        result, output = self.run_sync('--ref', 'reviewed')
+        self.assertEqual(result, 1, output)
+        self.assertIn('HEAD', output)
+        self.assertEqual(self.target().read_bytes(), b'old')
+
+    def test_missing_source_and_late_invalid_destinations_never_partially_copy(self):
+        source = self.vendor / 'mobile-tasks/LICENSE'
+        source.unlink()
+        with self.assertRaises((ValueError, OSError)):
+            sync.synchronize(self.root)
+        self.assertEqual(self.target().read_bytes(), b'old')
+        self.seed_checkout()
+        last = self.target('test-plugin')
+        last.unlink()
+        last.symlink_to(self.target())
+        with self.assertRaisesRegex(ValueError, 'symlink'):
+            sync.synchronize(self.root)
+        last.unlink()
+        last.write_bytes(b'old')
+        late = self.target('test-plugin', 'mobile-tasks/references/unlisted.txt')
+        late.parent.mkdir(parents=True)
+        late.write_bytes(b'extra')
+        with self.assertRaisesRegex(ValueError, 'reference'):
+            sync.synchronize(self.root)
+        self.assertEqual(self.target().read_bytes(), b'old')
+
+    def test_symlink_canonical_root_or_file_is_rejected(self):
+        source = self.vendor / 'onboarding/SKILL.md'
+        source.unlink()
+        source.symlink_to(self.target())
+        with self.assertRaisesRegex(ValueError, 'symlink'):
+            sync.synchronize(self.root)
+        moved = self.vendor.rename(self.root / 'real-source')
+        self.vendor.symlink_to(moved, target_is_directory=True)
+        result, output = self.run_sync()
+        self.assertEqual(result, 1, output)
+        self.assertIn('symlink', output)
+        self.assert_no_git_writes()
+
+    def test_check_refuses_git_mismatch_dirty_or_missing_without_writes(self):
         sync.synchronize(self.root)
-        for provider in sync.PROVIDERS:
-            target = self.root / f'plugins/{provider}/skills/mobile-tasks/references/tasks.md'
-            self.assertEqual(target.read_text(), 'Task guidance')
-        target.write_text('stale')
-        self.assertIn(target.relative_to(self.root).as_posix(), sync.check(self.root))
+        for pin, head, root, dirty, diagnostic in (
+                (PIN, NEXT, self.vendor, '', 'HEAD'),
+                (PIN, PIN, self.vendor, ' M onboarding/SKILL.md\n', 'dirty'),
+                (PIN, PIN, self.root, '', 'root'),
+                ('', PIN, self.vendor, '', 'gitlink')):
+            with self.subTest(diagnostic=diagnostic):
+                self.pin, self.head, self.git_root, self.dirty = pin, head, root, dirty
+                result, output = self.run_sync('--check')
+                self.assertEqual(result, 1, output)
+                self.assertIn(diagnostic, output)
+        self.pin = PIN
+        self.vendor.rename(self.root / 'removed-checkout')
+        result, output = self.run_sync('--check')
+        self.assertEqual(result, 1, output)
+        self.assertIn('git submodule update --init --', output)
+        self.assert_no_git_writes()
+        self.assertFalse(self.vendor.exists())
 
-    def test_inventory_rejects_new_or_missing_canonical_reference(self):
-        extra = self.root / 'shared/skills/mobile-tasks/references/new.md'
-        extra.write_text('new')
-        with self.assertRaises(ValueError):
-            sync.check(self.root)
-        extra.unlink()
-        (self.root / 'shared' / sync.REFERENCE_FILES[0]).unlink()
-        with self.assertRaises(ValueError):
-            sync.check(self.root)
-
-    def test_check_flags_stale_provider_reference(self):
+    def test_check_detects_stale_missing_and_extra_assets_in_all_five_packages(self):
         sync.synchronize(self.root)
-        stale = self.root / 'plugins/claude/skills/mobile-tasks/references/obsolete.md'
-        stale.write_text('obsolete')
-        self.assertIn(stale.relative_to(self.root).as_posix(), sync.check(self.root))
+        result, output = self.run_sync('--check')
+        self.assertEqual(result, 0, output)
+        targets = [self.target(provider, 'mobile-tasks/LICENSE') for provider in PROVIDERS]
+        for target in targets:
+            target.write_bytes(b'stale')
+        missing = self.target('test-plugin')
+        missing.unlink()
+        extra = self.target('openai', 'mobile-tasks/references/obsolete.md')
+        extra.write_bytes(b'extra')
+        result, output = self.run_sync('--check')
+        self.assertEqual(result, 1, output)
+        for path in (*targets, missing, extra):
+            self.assertIn(path.relative_to(self.root).as_posix(), output)
+        self.assertTrue(all(path.read_bytes() == b'stale' for path in targets))
+        self.assertFalse(missing.exists())
+        self.assertEqual(extra.read_bytes(), b'extra')
+        self.assert_no_git_writes()
 
-    def test_cli_check_reports_drift_without_writing(self):
-        before = (self.root / 'plugins/claude/skills/onboarding/SKILL.md').read_text()
-        output = StringIO()
-        with mock.patch.object(sync, 'ROOT', self.root), redirect_stderr(output):
-            result = sync.main(['--check'])
-        self.assertEqual(result, 1)
-        self.assertIn('Out of sync', output.getvalue())
-        self.assertEqual((self.root / 'plugins/claude/skills/onboarding/SKILL.md').read_text(), before)
+    def test_check_and_ref_are_mutually_exclusive(self):
+        result, output = self.run_sync('--check', '--ref', 'reviewed')
+        self.assertEqual(result, 2, output)
+        self.assertIn('not allowed', output)
+        self.assertEqual(self.calls, [])
 
-    def test_missing_canonical_or_provider_file_fails_closed(self):
-        (self.root / 'shared/skills/mobile-tasks/SKILL.md').unlink()
-        with self.assertRaises(ValueError):
-            sync.check(self.root)
-        (self.root / 'shared/skills/mobile-tasks/SKILL.md').write_text('Canonical mobile-tasks')
-        (self.root / 'plugins/openai/skills/onboarding/SKILL.md').unlink()
-        with self.assertRaises(ValueError):
-            sync.check(self.root)
-
-    def test_missing_and_malformed_marker_pairs_fail(self):
-        target = self.root / 'plugins/claude/skills/onboarding/SKILL.md'
-        for content in ('no markers', f'{sync.START}\n{sync.START}\n{sync.END}',
-                        f'{sync.END}\n{sync.START}'):
-            target.write_text(content)
-            with self.subTest(content=content), self.assertRaises(ValueError):
-                sync.check(self.root)
-
-    def test_symlink_sources_targets_and_paths_are_rejected(self):
-        with tempfile.TemporaryDirectory() as other:
-            outside = Path(other) / 'outside.md'
-            outside.write_text('outside')
-            target = self.root / 'plugins/claude/skills/mobile-tasks/SKILL.md'
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.symlink_to(outside)
-            with self.assertRaises(ValueError):
-                sync.check(self.root)
-            target.unlink()
-            target.write_text('stale mobile-tasks')
-            (self.root / 'plugins/openai/skills').rename(self.root / 'plugins/openai/skills-real')
-            (self.root / 'plugins/openai/skills').symlink_to(self.root / 'plugins/openai/skills-real')
-            with self.assertRaises(ValueError):
-                sync.check(self.root)
-
-    def test_test_plugin_cli_rejects_canonical_drift_before_packaging(self):
-        output = StringIO()
-        with mock.patch.object(package_test, 'ROOT', self.root), redirect_stderr(output):
-            result = package_test.main([])
-        self.assertEqual(result, 1)
-        self.assertIn('out of sync', output.getvalue().lower())
-        self.assertFalse((self.root / 'zip/test-plugin.zip').exists())
-
-    def test_test_plugin_cli_rejects_stale_custom_package(self):
+    def test_check_rejects_retired_skill_without_removing_it(self):
         sync.synchronize(self.root)
-        custom = self.root / 'custom-package'
-        for name in package_test.DISTRIBUTION_FILES:
-            path = custom / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text('stale custom content')
-        output = self.root / 'custom.zip'
-        with mock.patch.object(package_test, 'ROOT', self.root), redirect_stderr(StringIO()):
-            result = package_test.main(['--package', str(custom), '--output', str(output)])
-        self.assertEqual(result, 1)
-        self.assertFalse(output.exists())
+        retired = self.target(name='retired-skill/SKILL.md')
+        retired.parent.mkdir()
+        retired.write_bytes(b'old skill')
+        result, output = self.run_sync('--check')
+        self.assert_no_git_writes()
+        self.assertEqual(retired.read_bytes(), b'old skill')
+        self.assertEqual(result, 1, output)
+        self.assertIn('plugins/claude/skills/retired-skill', output)
 
-    def test_standalone_test_plugin_script_runs_from_repository_root(self):
-        destination = self.root / 'built.zip'
-        result = subprocess.run([sys.executable, str(package_test.ROOT / 'scripts/package_test_plugin.py'),
-                                 '--output', str(destination)], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertTrue(destination.is_file())
+    def test_check_rejects_unexpected_skill_symlink(self):
+        sync.synchronize(self.root)
+        link = self.target(name='linked-skill')
+        link.symlink_to(self.target().parent, target_is_directory=True)
+        result, output = self.run_sync('--check')
+        self.assert_no_git_writes()
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(result, 1, output)
+        self.assertIn('symlink', output)
 
+    def test_check_rejects_ignored_overlay_absent_from_real_git_pin(self):
+        (self.vendor / '.git').unlink()
+        real_run = subprocess.run
 
-if __name__ == '__main__':
-    unittest.main()
+        def git(*args):
+            return real_run(['git', *args], cwd=self.vendor, check=True,
+                            capture_output=True, text=True).stdout.strip()
+
+        git('init', '-q')
+        # Borrow an existing commit with the plugin layout, not top-level native skills.
+        git('fetch', '--no-tags', '--no-recurse-submodules', '--', str(sync.ROOT), 'HEAD')
+        git('checkout', '--detach', '--no-recurse-submodules', 'FETCH_HEAD')
+        self.pin = git('rev-parse', 'HEAD')
+        (self.vendor / '.git/info/exclude').write_text('/onboarding/\n/mobile-tasks/\n')
+        self.assertEqual(git('status', '--porcelain', '--untracked-files=all'), '')
+        self.assertEqual(git('ls-tree', '-r', self.pin, '--', 'onboarding', 'mobile-tasks'), '')
+        sync.synchronize(self.root)
+        snapshot = self.target().read_bytes()
+        fake_parent = self.fake_git
+
+        def run_with_real_submodule(cmd, **kwargs):
+            if kwargs['cwd'] == self.vendor:
+                self.calls.append((self.vendor, tuple(cmd[2:])))
+                return real_run(cmd, **kwargs)
+            return fake_parent(cmd, **kwargs)
+
+        with mock.patch.object(self, 'fake_git', side_effect=run_with_real_submodule):
+            result, output = self.run_sync('--check')
+        self.assert_no_git_writes()
+        self.assertEqual(self.target().read_bytes(), snapshot)
+        self.assertEqual(result, 1, output)
+        self.assertIn(self.pin, output)
+        self.assertIn('onboarding/SKILL.md', output)
+
+    def test_check_rejects_worktree_bytes_that_differ_from_the_pin(self):
+        self.overlay_matches_pin = False
+        sync.synchronize(self.root)
+        result, output = self.run_sync('--check')
+        self.assert_no_git_writes()
+        self.assertEqual(result, 1, output)
+        self.assertIn('onboarding/SKILL.md', output)
+        self.assertIn(self.pin, output)

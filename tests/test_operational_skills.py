@@ -3,12 +3,12 @@ from pathlib import Path
 import re
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
+CANONICAL = Path(__file__).resolve().parents[1] / 'vendor/mobilerun-skills'
 
 
 class OperationalSkillsTests(unittest.TestCase):
     def skill(self, name):
-        path = ROOT / 'shared' / 'skills' / name / 'SKILL.md'
+        path = CANONICAL / name / 'SKILL.md'
         self.assertTrue(path.is_file(), f'Missing canonical skill: {path}')
         text = path.read_text()
         self.assertRegex(text, rf'^---\nname: {name}\ndescription: Use when[^\n]+\n---\n')
@@ -42,8 +42,8 @@ class OperationalSkillsTests(unittest.TestCase):
                                  'task id', 'user input', 'do not automatically resubmit or resume'))
 
     def test_device_readiness_has_bounded_handoff_in_both_recipes(self):
-        recipes = (ROOT / 'shared' / 'onboarding-first-device.md',
-                   ROOT / 'shared' / 'skills' / 'mobile-tasks' / 'references' / 'device-controls.md')
+        recipes = (CANONICAL / 'onboarding/SKILL.md',
+                   CANONICAL / 'mobile-tasks' / 'references' / 'device-controls.md')
         for path in recipes:
             with self.subTest(path=path):
                 text = path.read_text().lower()
