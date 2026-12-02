@@ -2,19 +2,15 @@
 from pathlib import Path
 import unittest
 
-from scripts.sync_skills import SKILL_FILES, check
+from scripts.sync_skills import check
 
 ROOT = Path(__file__).resolve().parents[1]
-CANONICAL = ROOT / 'vendor/mobilerun-skills'
+CANONICAL = ROOT / 'vendor/mobilerun-skills/mcp/skills'
 PROVIDERS = ('claude', 'cursor', 'openai', 'openclaw', 'test-plugin')
-FILES = {'onboarding/SKILL.md', 'onboarding/LICENSE', 'mobile-tasks/SKILL.md',
-         'mobile-tasks/LICENSE', 'mobile-tasks/references/tasks.md',
-         'mobile-tasks/references/device-controls.md', 'mobile-tasks/references/features.md'}
 
 
 class SharedSkillTests(unittest.TestCase):
     def test_every_package_has_exactly_the_canonical_skill_assets(self):
-        self.assertCountEqual(SKILL_FILES, [f'skills/{name}' for name in FILES])
         self.assertEqual(check(ROOT, providers=PROVIDERS), [])
 
     def test_native_skill_slugs_and_notice(self):

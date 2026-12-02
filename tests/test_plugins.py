@@ -6,7 +6,7 @@ import struct
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
-from scripts.sync_skills import SKILL_FILES
+from scripts.sync_skills import skill_files
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / 'plugins/claude'
@@ -64,8 +64,7 @@ class ClaudeBundleTests(unittest.TestCase):
     def test_self_contained_declarative_package(self):
         self.assertTrue(PLUGIN.is_dir(), 'Installable plugin folder missing')
         allowed = {'.claude-plugin/plugin.json', '.mcp.json', 'README.md', 'LICENSE',
-                   'assets/icon.png',
-                   *SKILL_FILES}
+                   'assets/icon.png', *skill_files(ROOT)}
         files = set()
         for path in PLUGIN.rglob('*'):
             self.assertFalse(path.is_symlink(), f'Symlink in bundle: {path}')
@@ -82,7 +81,7 @@ class ClaudeBundleTests(unittest.TestCase):
         self.assertTrue(match[2].startswith('Use when'))
         self.assertLess(len(match[0]), 1024)
 
-    def test_exact_two_skills_are_packaged(self):
+    def test_onboarding_and_mobile_tasks_are_packaged(self):
         for name in ('onboarding', 'mobile-tasks'):
             text = self.read(f'skills/{name}/SKILL.md')
             self.assertIn(f'name: {name}', text)
@@ -205,7 +204,7 @@ class OpenAIBundleTests(unittest.TestCase):
             if path.is_file():
                 files.add(path.relative_to(self.plugin).as_posix())
         self.assertEqual(files, {'plugin.json', 'mcp.json', 'README.md', 'LICENSE',
-                                 'assets/logo.svg', *SKILL_FILES})
+                                 'assets/logo.svg', *skill_files(ROOT)})
         self.assertEqual(self.read('LICENSE'), (ROOT / 'LICENSE').read_text())
 
     def test_marketplace_resolves_openai_package(self):
@@ -253,7 +252,7 @@ class MarketplaceArtifactTests(unittest.TestCase):
             if path.is_file():
                 files.add(path.relative_to(package).as_posix())
         self.assertEqual(files, {'.claude-plugin/plugin.json', '.mcp.json', 'README.md', 'LICENSE',
-                                 *SKILL_FILES})
+                                 *skill_files(ROOT)})
 
     def test_openai_upload_matches_source_and_has_root_mcp(self):
         package = ROOT / 'plugins/openai'

@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 import unittest
 
-CANONICAL = Path(__file__).resolve().parents[1] / 'vendor/mobilerun-skills'
+CANONICAL = Path(__file__).resolve().parents[1] / 'vendor/mobilerun-skills/mcp/skills'
 MOBILE = CANONICAL / 'mobile-tasks/SKILL.md'
 FEATURES = CANONICAL / 'mobile-tasks/references/features.md'
 ONBOARDING = CANONICAL / 'onboarding/SKILL.md'

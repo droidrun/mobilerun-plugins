@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class OnboardingGuidanceTests(unittest.TestCase):
     def test_first_device_guidance_distinguishes_connection_and_auth_modes(self):
-        text = (ROOT / 'vendor/mobilerun-skills/onboarding/SKILL.md').read_text()
+        text = (ROOT / 'vendor/mobilerun-skills/mcp/skills/onboarding/SKILL.md').read_text()
         for phrase in ('## First useful run', 'mobile-tasks', 'Android cloud phone',
                        'device_slot', 'iOS', '402', 'ready', 'connected, with no devices yet',
                        'Hosted OAuth', 'Local authenticated bridge', 'Temporary remote test bridge',

@@ -43,7 +43,7 @@ See the [provider overview](docs/providers.md) for package formats and verificat
 
 ### Sync the bundled skills
 
-Edit `onboarding` and `mobile-tasks` in [droidrun/skills](https://github.com/droidrun/skills), not in the plugin folders. The plugin folders keep byte-for-byte copies so Git marketplace installs don't need the submodule. From this repository root:
+Edit `onboarding` and `mobile-tasks` under `mcp/skills/` in [droidrun/skills](https://github.com/droidrun/skills), not in the plugin folders. The plugin folders keep byte-for-byte copies so Git marketplace installs don't need the submodule. From this repository root:
 
 ```bash
 python3 scripts/sync_skills.py          # Initialize the submodule if needed and copy the pinned skills

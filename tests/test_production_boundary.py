@@ -9,9 +9,11 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
+from scripts.sync_skills import synchronize
+
 ROOT = Path(__file__).resolve().parents[1]
 PROVIDERS = ('claude', 'openai', 'cursor', 'openclaw')
-CANONICAL = 'vendor/mobilerun-skills'
+CANONICAL = 'vendor/mobilerun-skills/mcp/skills'
 NOTICES = ('onboarding/LICENSE', 'mobile-tasks/LICENSE')
 
 
@@ -23,8 +25,7 @@ class ProductionBoundaryTests(unittest.TestCase):
         (self.root / 'scripts').mkdir()
         for name in ('package_plugins.py', 'package_test_plugin.py', 'sync_skills.py'):
             shutil.copy2(ROOT / 'scripts' / name, self.root / 'scripts' / name)
-        for skill in ('onboarding', 'mobile-tasks'):
-            shutil.copytree(ROOT / CANONICAL / skill, self.root / CANONICAL / skill)
+        shutil.copytree(ROOT / CANONICAL, self.root / CANONICAL)
         for provider in PROVIDERS:
             shutil.copytree(ROOT / 'plugins' / provider, self.root / 'plugins' / provider)
         self.git_log = self.root / 'git-called'
@@ -72,6 +73,19 @@ class ProductionBoundaryTests(unittest.TestCase):
                 names = archive.namelist()
                 for forbidden in ('local-mcp.mjs', 'setup-local-auth.mjs', 'credentials', 'node_modules'):
                     self.assertFalse(any(forbidden in name for name in names), names)
+
+    def test_new_canonical_skill_reaches_every_production_zip(self):
+        source = self.root / CANONICAL / 'foo/SKILL.md'
+        source.parent.mkdir()
+        source.write_bytes(b'new skill\n')
+        source.with_name('empty.txt').touch()
+        synchronize(self.root.resolve())
+        result = self.run_packager()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for provider in PROVIDERS:
+            with ZipFile(self.root / 'zip' / f'mobilerun-{provider}.zip') as archive:
+                self.assertEqual(archive.read('skills/foo/SKILL.md'), b'new skill\n')
+                self.assertEqual(archive.read('skills/foo/empty.txt'), b'')
 
     def test_selected_test_package_is_checked_and_exported_without_git(self):
         package = self.root / 'custom'

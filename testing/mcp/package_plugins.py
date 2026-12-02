@@ -10,7 +10,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from scripts.sync_skills import CANONICAL, SKILL_FILES, _regular_file, check
+from scripts.sync_skills import CANONICAL, _regular_file, check, skill_files
 
 VERSION = '0.4.0'
 ARTIFACTS = ('test-plugin-openai.zip', 'test-plugin-claude.zip')
@@ -54,7 +54,7 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
     config = {'mcpServers': {'mobilerun-tunnel-test' if claude else 'test-plugin': server}}
     if not claude:
         config = {'$schema': 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json', **config}
-    canonical = _regular_file(ROOT, f'{CANONICAL}/onboarding/SKILL.md').read_bytes()
+    canonical = _regular_file(ROOT, f'{CANONICAL}/mcp/skills/onboarding/SKILL.md').read_bytes()
     frontmatter = re.match(rb'\A---\r?\n.*?\r?\n---\r?\n', canonical, flags=re.DOTALL)
     if not frontmatter or not canonical[frontmatter.end():].strip():
         raise ValueError('Canonical onboarding must have frontmatter and a nonempty body')
@@ -94,7 +94,7 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
         'README.md': readme.encode(),
         'LICENSE': _regular_file(source, 'LICENSE').read_bytes(),
         **{name: onboarding if name == 'skills/onboarding/SKILL.md' else _regular_file(source, name).read_bytes()
-           for name in SKILL_FILES},
+           for name in skill_files(ROOT)},
     }
 
 

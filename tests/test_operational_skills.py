@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 import unittest
 
-CANONICAL = Path(__file__).resolve().parents[1] / 'vendor/mobilerun-skills'
+CANONICAL = Path(__file__).resolve().parents[1] / 'vendor/mobilerun-skills/mcp/skills'
 
 
 class OperationalSkillsTests(unittest.TestCase):

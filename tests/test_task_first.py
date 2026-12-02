@@ -2,10 +2,9 @@
 from pathlib import Path
 import unittest
 
-from scripts import package_plugins, package_test_plugin
 from testing.mcp import package_plugins as remote
 
-CANONICAL = Path(__file__).resolve().parents[1] / 'vendor/mobilerun-skills'
+CANONICAL = Path(__file__).resolve().parents[1] / 'vendor/mobilerun-skills/mcp/skills'
 REFERENCE = 'skills/mobile-tasks/references/tasks.md'
 
 
@@ -80,9 +79,6 @@ class TaskFirstTests(unittest.TestCase):
             self.assertIn(term, text)
         self.assertLess(len(text.split()), 450)
 
-    def test_references_are_allowlisted_for_every_package(self):
-        for files in package_plugins.FILES.values():
-            self.assertIn(REFERENCE, files)
-        self.assertIn(REFERENCE, package_test_plugin.DISTRIBUTION_FILES)
+    def test_task_reference_is_in_both_remote_test_packages(self):
         for provider in ('claude', 'openai'):
             self.assertIn(REFERENCE, remote.package_contents(provider, 'https://example.com/mcp/openai'))
