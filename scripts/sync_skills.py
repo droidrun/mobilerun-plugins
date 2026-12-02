@@ -77,10 +77,13 @@ def synchronize(root: Path = ROOT, check: bool = False, providers=PROVIDERS) -> 
             package = provider.absolute()
             # A caller can use a filesystem alias above the repo (e.g. macOS /var).
             # Keep the repository-relative suffix lexical so symlinks in it are rejected.
-            for parent in package.parents:
-                if parent.resolve() == root.resolve():
-                    package = _safe_path(root, package.relative_to(parent).as_posix())
-                    break
+            if package.is_relative_to(root):
+                package = _safe_path(root, package.relative_to(root).as_posix())
+            else:
+                for parent in package.parents:
+                    if parent.resolve() == root.resolve():
+                        package = _safe_path(root, package.relative_to(parent).as_posix())
+                        break
         else:
             package = _safe_path(root, f'plugins/{provider}')
         for name, content in contents.items():
