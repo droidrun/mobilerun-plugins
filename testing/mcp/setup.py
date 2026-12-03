@@ -174,6 +174,9 @@ def start(upstream=DEFAULT_UPSTREAM, port=8081, allow_public_account_access=Fals
         raise RuntimeError("MCP bridge is missing")
     env = os.environ.copy()
     env.update({"BRIDGE_PORT": str(port), "BRIDGE_UPSTREAM_URL": upstream})
+    api_key_file = env.get("BRIDGE_API_KEY_FILE")
+    if api_key_file and not os.path.isabs(api_key_file):
+        env["BRIDGE_API_KEY_FILE"] = os.path.join(os.getcwd(), api_key_file)
     children = []
     old_handlers = {}
     try:

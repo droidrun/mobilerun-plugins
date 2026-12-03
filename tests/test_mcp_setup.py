@@ -1,5 +1,7 @@
 import http.server
 import json
+import os
+from pathlib import Path
 import signal
 import threading
 import unittest
@@ -72,6 +74,20 @@ class SetupTests(unittest.TestCase):
         with mock.patch.object(setup.subprocess, "Popen") as popen, self.assertRaisesRegex(ValueError, "requires"):
             setup.start(allow_public_account_access=False)
         popen.assert_not_called()
+
+    def test_start_passes_caller_relative_api_key_path_to_bridge(self):
+        caller_key = Path.cwd() / "fixtures" / "bridge-key"
+        with mock.patch.dict(os.environ, {"BRIDGE_API_KEY_FILE": "fixtures/bridge-key"}), \
+             mock.patch.object(setup.shutil, "which", side_effect=lambda name: name), \
+             mock.patch.object(setup, "check_upstream"), \
+             mock.patch.object(setup, "_port_available", return_value=True), \
+             mock.patch.object(setup.signal, "signal"), \
+             mock.patch.object(setup.subprocess, "Popen", side_effect=OSError("synthetic spawn failure")) as popen:
+            with self.assertRaisesRegex(OSError, "synthetic spawn failure"):
+                setup.start(allow_public_account_access=True)
+
+        popen.assert_called_once()
+        self.assertEqual(popen.call_args.kwargs["env"]["BRIDGE_API_KEY_FILE"], str(caller_key))
 
     def test_start_failure_cleans_only_its_started_child_and_restores_handlers(self):
         events = []

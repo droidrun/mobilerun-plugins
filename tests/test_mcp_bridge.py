@@ -61,12 +61,13 @@ class BridgeTest(unittest.TestCase):
         self.upstream.shutdown(); self.upstream.server_close(); self.thread.join()
         self.tmp.cleanup()
 
-    def start(self, **override):
+    def start(self, *args, **override):
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0)); self.port = sock.getsockname()[1]
         env = dict(os.environ, BRIDGE_PORT=str(self.port), BRIDGE_UPSTREAM_URL=f'http://127.0.0.1:{self.upstream.server_port}/mcp/openai', MOBILERUN_LOCAL_CREDENTIAL_FILE=str(self.key), BRIDGE_TIMEOUT_MS='200')
+        env.pop('BRIDGE_API_KEY_FILE', None)
         env.update(override)
-        self.proc = subprocess.Popen([NODE, str(BRIDGE)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.proc = subprocess.Popen([NODE, str(BRIDGE), *args], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         for _ in range(100):
             if self.proc.poll() is not None: break
             try:
@@ -104,6 +105,49 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(self.request('POST', '/mcp/openai', b'large')[0], 502)
         self.assertEqual(self.request('POST', '/mcp/openai', b'redirect')[0], 502)
         self.assertEqual(self.request('POST', '/mcp/openai', b'slow')[0], 504)
+
+    def test_api_key_file_flag_trims_raw_key_and_takes_precedence(self):
+        raw_key = Path(self.tmp.name) / 'raw key'
+        raw_key.write_text('  dr_sk_raw_fixture\n')
+        raw_key.chmod(0o600)
+        self.assertTrue(self.start('--api-key-file', str(raw_key), BRIDGE_API_KEY_FILE=str(self.key)))
+        self.assertEqual(self.request('POST', '/mcp/openai', b'{}')[0], 200)
+        self.assertEqual(self.upstream.requests[-1][1]['authorization'], 'Bearer dr_sk_raw_fixture')
+        self.proc.terminate()
+        out, err = self.proc.communicate(timeout=3)
+        self.assertNotIn(b'dr_sk_raw_fixture', out + err)
+
+    def test_api_key_file_env_reads_raw_key(self):
+        raw_key = Path(self.tmp.name) / 'raw-key'
+        raw_key.write_text('dr_sk_env_fixture\n')
+        raw_key.chmod(0o600)
+        self.assertTrue(self.start(BRIDGE_API_KEY_FILE=str(raw_key)))
+        self.assertEqual(self.request('POST', '/mcp/openai', b'{}')[0], 200)
+        self.assertEqual(self.upstream.requests[-1][1]['authorization'], 'Bearer dr_sk_env_fixture')
+
+    def test_invalid_api_key_file_fails_closed(self):
+        for case in ('world-readable', 'fifo', 'invalid-key'):
+            with self.subTest(case=case):
+                raw_key = Path(self.tmp.name) / case
+                if case == 'fifo':
+                    os.mkfifo(raw_key, 0o600)
+                else:
+                    raw_key.write_text('dr_sk_raw_fixture' if case == 'world-readable' else 'dr_sk_raw_fixture invalid')
+                    raw_key.chmod(0o644 if case == 'world-readable' else 0o600)
+                started = self.start('--api-key-file', str(raw_key))
+                if started:
+                    self.proc.terminate()
+                out, err = self.proc.communicate(timeout=3)
+                self.assertFalse(started)
+                self.assertNotEqual(self.proc.returncode, 0)
+                self.assertIn(b'owner-only regular file', err)
+                self.assertNotIn(b'dr_sk_raw_fixture', out + err)
+
+    def test_api_key_file_flag_requires_a_path(self):
+        self.assertFalse(self.start('--api-key-file'))
+        _, err = self.proc.communicate(timeout=3)
+        self.assertNotEqual(self.proc.returncode, 0)
+        self.assertIn(b'--api-key-file <path>', err)
 
     def test_bad_credentials_fail_closed(self):
         for contents, mode, symlink in [('{"apiKey":"dr_sk_synthetic_test"}', 0o644, False), ('x' * 4097, 0o600, False), ('{"apiKey":"bad"}', 0o600, False), ('', 0o600, True)]:

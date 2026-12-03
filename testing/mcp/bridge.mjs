@@ -4,6 +4,7 @@ import { open } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 
 const MAX_REQUEST = 2 * 1024 * 1024;
 const MAX_RESPONSE = 8 * 1024 * 1024;
@@ -12,8 +13,8 @@ const MAX_ACTIVE = 16;
 const timeoutText = process.env.BRIDGE_TIMEOUT_MS ?? '30000';
 const TIMEOUT = /^\d+$/.test(timeoutText) && Number(timeoutText) >= 1 && Number(timeoutText) <= 30000 ? Number(timeoutText) : null;
 
-async function credentials() {
-  const filename = process.env.MOBILERUN_LOCAL_CREDENTIAL_FILE || path.join(os.homedir(), '.config/mobilerun/local-mcp.json');
+async function credentials(apiKeyFile) {
+  const filename = apiKeyFile ?? (process.env.MOBILERUN_LOCAL_CREDENTIAL_FILE || path.join(os.homedir(), '.config/mobilerun/local-mcp.json'));
   const file = await open(filename, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const st = await file.stat();
@@ -21,7 +22,8 @@ async function credentials() {
     const buffer = Buffer.alloc(4097);
     const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
     if (bytesRead > 4096) throw new Error();
-    const key = JSON.parse(buffer.subarray(0, bytesRead).toString('utf8')).apiKey;
+    const text = buffer.subarray(0, bytesRead).toString('utf8');
+    const key = apiKeyFile === undefined ? JSON.parse(text).apiKey : text.trim();
     if (typeof key !== 'string' || key.length > 4096 || key.trim() !== key || !/^dr_sk_[A-Za-z0-9_-]+$/.test(key)) throw new Error();
     return key;
   } finally { await file.close(); }
@@ -34,11 +36,28 @@ function upstreamURL() {
 }
 
 async function main() {
+  let apiKeyFile;
+  try {
+    const { values } = parseArgs({ options: { 'api-key-file': { type: 'string' } } });
+    apiKeyFile = values['api-key-file'] ?? (process.env.BRIDGE_API_KEY_FILE || undefined);
+  } catch {
+    console.error('Usage: node testing/mcp/bridge.mjs [--api-key-file <path>]');
+    process.exitCode = 1;
+    return;
+  }
   if (TIMEOUT === null) throw new Error();
   const portText = process.env.BRIDGE_PORT ?? '8081';
   if (!/^\d+$/.test(portText) || Number(portText) > 65535) throw new Error();
   const target = upstreamURL();
-  const key = await credentials();
+  let key;
+  try {
+    key = await credentials(apiKeyFile);
+  } catch {
+    if (apiKeyFile === undefined) throw new Error();
+    console.error('Public bridge unavailable. The API key file must be a readable, owner-only regular file (max 4096 bytes) containing a valid Mobilerun API key.');
+    process.exitCode = 1;
+    return;
+  }
   let active = 0;
   const server = http.createServer(async (req, res) => {
     if (req.url === '/health' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok'); return; }

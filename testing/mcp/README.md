@@ -13,7 +13,7 @@ Production provider packages and the optional local stdio Test Plugin are not mo
 - POSIX/macOS/Linux, Python 3.10+, and Node.js 20.3+; use a maintained Node release. Credential ownership/permission checks and process signal handling are not validated on Windows.
 - `cloudflared` installed for an actual public tunnel; not needed for unit tests or building ZIPs.
 - An already running local MCP server at `http://127.0.0.1:8080/mcp/openai`. This harness does not build/start Docker or alter its configuration.
-- An owner-only regular credential file at `~/.config/mobilerun/local-mcp.json`, or an external path in `MOBILERUN_LOCAL_CREDENTIAL_FILE`. Use the existing setup helper: `node plugins/test-plugin/scripts/setup-local-auth.mjs`. Never paste a key in chat or put it in a ZIP.
+- An owner-only regular credential file. By default, use `~/.config/mobilerun/local-mcp.json` (or an external JSON path in `MOBILERUN_LOCAL_CREDENTIAL_FILE`) and the setup helper `node plugins/test-plugin/scripts/setup-local-auth.mjs`. For a plain-text key file, see below. Never paste a key in chat or put it in a ZIP.
 
 ## Start explicitly
 
@@ -30,6 +30,16 @@ Keep the command running while using the plugins. It starts only its own bridge 
 The local bridge binds only `127.0.0.1:8081` and forwards only `POST /mcp/openai` to the selected loopback upstream. It does not expose other localhost ports or arbitrary origin paths. Both plugins intentionally use the origin's **OpenAI policy profile**, not the Claude-specific route.
 
 For a different origin/bridge port, see `python3 testing/mcp/setup.py start --help`.
+
+### Start just the bridge with a plain-text key file
+
+```bash
+node testing/mcp/bridge.mjs --api-key-file /path/to/mobilerun-api-key
+```
+
+This starts the loopback bridge only, without a tunnel. Put only the raw API key (not JSON) in a regular file owned by you and set its permissions to `chmod 600`. Leading and trailing whitespace is ignored. Symlinks and FIFOs are rejected.
+
+`BRIDGE_API_KEY_FILE` is the environment variable equivalent, including when using `setup.py start`. Relative paths are interpreted from the directory where you run the command. The CLI flag takes precedence. If neither is set, the bridge still reads the JSON credential file described above.
 
 ## Check the endpoint
 
