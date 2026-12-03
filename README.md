@@ -11,7 +11,7 @@ Mobilerun integration packages organized by agent provider. The provider package
 | Mobilerun | Cursor | [Cursor-native package and local installation](plugins/cursor/README.md) |
 | Mobilerun | OpenClaw | [Compatible MCP bundle and publication preflight](plugins/openclaw/README.md) |
 
-All providers include the same two practical skills: `onboarding` for host connection and first-device setup, and `mobile-tasks` for device/app control and bounded agent tasks. Their MCP server tools perform the operations; tasks and devices can consume credits or minutes. Claude selects `https://cloud.mobilerun.ai/api/mcp/claude`; OpenAI selects `https://cloud.mobilerun.ai/api/mcp/openai`. Cursor and OpenClaw retain `https://cloud.mobilerun.ai/api/mcp` until their dedicated profiles are available. Mobilerun documents [browser OAuth](https://docs.mobilerun.ai/mcp-server#oauth-authentication). Credentials are not bundled.
+All providers include the same skill set. Start with `onboarding` for host connection and first-device setup, or `mobile-tasks` for device/app control and bounded agent tasks. Their MCP server tools perform the operations; tasks and devices can consume credits or minutes. Claude selects `https://cloud.mobilerun.ai/api/mcp/claude`; OpenAI selects `https://cloud.mobilerun.ai/api/mcp/openai`. Cursor and OpenClaw retain `https://cloud.mobilerun.ai/api/mcp` until their dedicated profiles are available. Mobilerun documents [browser OAuth](https://docs.mobilerun.ai/mcp-server#oauth-authentication). Credentials are not bundled.
 
 ## Test package
 
@@ -43,7 +43,7 @@ See the [provider overview](docs/providers.md) for package formats and verificat
 
 ### Sync the bundled skills
 
-Edit `onboarding` and `mobile-tasks` under `mcp/skills/` in [droidrun/skills](https://github.com/droidrun/skills), not in the plugin folders. The plugin folders keep byte-for-byte copies so Git marketplace installs don't need the submodule. From this repository root:
+Edit skills under `mcp/skills/` in [droidrun/skills](https://github.com/droidrun/skills), not in the plugin folders. The plugin folders keep byte-for-byte copies so Git marketplace installs don't need the submodule. From this repository root:
 
 ```bash
 python3 scripts/sync_skills.py          # Initialize the submodule if needed and copy the pinned skills

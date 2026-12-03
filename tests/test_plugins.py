@@ -147,9 +147,9 @@ class OpenAIBundleTests(unittest.TestCase):
         cases = review['test_cases']
         self.assertEqual(len(cases['positive']), 5)
         self.assertEqual(len(cases['negative']), 3)
-        # Includes explicitly authorized provisioning; verify inventory per connection.
+        # Cloud phone creation is a user action, not an MCP call.
         supported = {'list_devices', 'get_device', 'list_apps_on_device',
-                     'list_tasks', 'get_task_status', 'create_device'}
+                     'list_tasks', 'get_task_status'}
         for case in cases['positive']:
             with self.subTest(prompt=case['prompt']):
                 tools = {name.strip() for name in case['tools_triggered'].split(',')}
@@ -167,15 +167,19 @@ class OpenAIBundleTests(unittest.TestCase):
     def test_device_creation_review_cases_respect_slots_and_free_quota(self):
         cases = json.loads((ROOT / 'tests/fixtures/openai-resource-review-cases.json').read_text())
         android = next(case for case in cases['positive'] if 'Android cloud phone' in case['description'])
-        self.assertIn('create_device', android['tools_triggered'])
-        for term in ('android_cloud_phone', 'free quota', 'concurrency', 'Do not purchase'):
+        self.assertEqual(android['tools_triggered'], 'list_devices, get_device')
+        for term in ('free quota', 'concurrency', 'Mobilerun Cloud',
+                     'choose Per-minute billing', 'confirm creation', 'do not call create_device',
+                     'resume with the device ID', 'poll readiness', 'Do not purchase',
+                     'do not use paid fallback'):
             self.assertIn(term, android['expected_behavior'])
         ios = next(case for case in cases['negative'] if 'iOS' in case['description'])
-        self.assertEqual(ios['tools_triggered'], 'list_devices (no create_device)')
+        self.assertEqual(ios['tools_triggered'], 'list_devices')
         self.assertEqual(ios['prompt'], 'Create an iPhone using my included quota. Do not purchase anything.')
         for hint in ('slot', 'eligible', 'android', 'free minutes'):
             self.assertNotIn(hint, ios['prompt'].lower())
-        for term in ('Do not call create_device', 'slot', 'Do not silently substitute Android'):
+        for term in ('Do not call create_device', 'slot', 'Do not silently substitute Android',
+                     'ask whether the user wants that alternative before handing off to Mobilerun Cloud'):
             self.assertIn(term, ios['expected_behavior'])
 
     def test_listing_assets_and_links(self):

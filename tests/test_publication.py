@@ -77,16 +77,17 @@ class PublicationSafetyTests(unittest.TestCase):
                 self.check_archive(ROOT / 'plugins' / provider, ROOT / 'zip' / f'mobilerun-{provider}.zip')
 
     def test_publication_scan_accepts_binary_skill_assets(self):
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        package = root / 'plugin'
-        name = 'skills/foo/assets/model.bin'
-        asset = package / name
-        asset.parent.mkdir(parents=True)
-        asset.write_bytes(b'\xff\x00\x80asset')
-        archive_path = root / 'plugin.zip'
-        with zipfile.ZipFile(archive_path, 'w') as archive:
-            archive.write(asset, name)
-        self.check_archive(package, archive_path)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / 'plugin'
+            name = 'skills/foo/assets/model.bin'
+            asset = package / name
+            asset.parent.mkdir(parents=True)
+            asset.write_bytes(b'\xff\x00\x80asset')
+            archive_path = root / 'plugin.zip'
+            with zipfile.ZipFile(archive_path, 'w') as archive:
+                archive.write(asset, name)
+            self.check_archive(package, archive_path)
 
     def check_archive(self, package, archive_path):
         expected = {p.relative_to(package).as_posix(): p.read_bytes()

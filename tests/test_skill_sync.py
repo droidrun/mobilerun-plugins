@@ -119,6 +119,8 @@ class SkillSyncTests(unittest.TestCase):
         additions = {'foo/SKILL.md': b'new skill', 'foo/LICENSE': b'notice',
                      'foo/references/nested/guide.md': b'guide',
                      'foo/assets/empty.txt': b'',
+                     'secure-credentials/SKILL.md': b'public guidance',
+                     'secure-credentials/references/guide.md': b'public reference',
                      'mobile-tasks/references/new.md': b'another reference'}
         for name, data in additions.items():
             path = self.vendor / 'mcp/skills' / name
@@ -132,6 +134,27 @@ class SkillSyncTests(unittest.TestCase):
                 path = self.target(provider, name)
                 self.assertTrue(path.is_file(), path)
                 self.assertEqual(path.read_bytes(), data)
+
+    def test_private_skill_paths_are_rejected_before_updating_any_bundle(self):
+        for name, component in (('onboarding/credentials/account.json', 'credentials'),
+                                ('onboarding/assets/.env.local', '.env.local'),
+                                ('onboarding/secure-credentials/account.json', 'secure-credentials')):
+            with self.subTest(path=name):
+                path = self.vendor / sync.SKILL_SOURCE / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'dummy fixture')
+                try:
+                    with self.assertRaisesRegex(ValueError, 'Private skill path'):
+                        sync.skill_files(self.root)
+                    with self.assertRaisesRegex(ValueError, 'Private skill path') as error:
+                        sync.synchronize(self.root)
+                    self.assertIn(component, str(error.exception))
+                    for provider in PROVIDERS:
+                        self.assertEqual(self.target(provider).read_bytes(), b'old')
+                        self.assertFalse(self.target(provider, name).exists())
+                finally:
+                    path.unlink()
+                    path.parent.rmdir()
 
     def test_extra_skill_directory_is_reported_and_never_deleted(self):
         sync.synchronize(self.root)

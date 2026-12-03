@@ -57,10 +57,11 @@ class ProductionBoundaryTests(unittest.TestCase):
                 self.assertFalse((self.root / f'mobilerun-{provider}.zip').exists())
 
     def test_production_only_fixture_packages_without_test_exporter(self):
+        excluded = ('scripts/local-mcp.mjs', 'scripts/setup-local-auth.mjs',
+                    'credentials.json', 'node_modules/dependency/index.js')
         for provider in PROVIDERS:
             package = self.root / 'plugins' / provider
-            for extra in ('scripts/local-mcp.mjs', 'scripts/setup-local-auth.mjs',
-                          'credentials.json', 'node_modules/dependency/index.js'):
+            for extra in excluded:
                 path = package / extra
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('should not be distributed')
@@ -70,9 +71,8 @@ class ProductionBoundaryTests(unittest.TestCase):
         for provider in PROVIDERS:
             with ZipFile(self.root / 'zip' / f'mobilerun-{provider}.zip') as archive:
                 self.assert_notices(archive)
-                names = archive.namelist()
-                for forbidden in ('local-mcp.mjs', 'setup-local-auth.mjs', 'credentials', 'node_modules'):
-                    self.assertFalse(any(forbidden in name for name in names), names)
+                for name in excluded:
+                    self.assertNotIn(name, archive.namelist())
 
     def test_new_canonical_skill_reaches_every_production_zip(self):
         source = self.root / CANONICAL / 'foo/SKILL.md'
@@ -114,6 +114,39 @@ class ProductionBoundaryTests(unittest.TestCase):
                                    '--output', str(output))
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn('symlink', result.stderr)
+        self.assertFalse(output.exists())
+
+    def test_selected_package_checks_lexical_paths_under_a_repo_ancestor_alias(self):
+        package = self.root / 'custom'
+        shutil.copytree(ROOT / 'plugins/test-plugin', package)
+        alias = self.root / 'plugins' / 'alias'
+        alias.symlink_to(self.root, target_is_directory=True)
+        output = self.root / 'selected.zip'
+        with tempfile.TemporaryDirectory() as directory:
+            parent_alias = Path(directory) / 'parent'
+            parent_alias.symlink_to(self.root.parent, target_is_directory=True)
+            repo = parent_alias / self.root.name
+            script = 'scripts/package_test_plugin.py'
+            for path, error in ((repo / 'plugins/alias/custom', 'symlink'),
+                                (repo / 'plugins/../custom', 'Unsafe package path')):
+                with self.subTest(path=path):
+                    result = self.run_packager(script, '--package', str(path), '--output', str(output))
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertIn(error, result.stderr)
+                    self.assertFalse(output.exists())
+            result = self.run_packager(script, '--package', str(repo / 'custom'), '--output', str(output))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(output.is_file())
+
+    def test_selected_package_outside_repo_is_rejected(self):
+        output = self.root / 'selected.zip'
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory) / 'custom'
+            shutil.copytree(ROOT / 'plugins/test-plugin', package)
+            result = self.run_packager('scripts/package_test_plugin.py', '--package', str(package),
+                                       '--output', str(output))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('outside repository', result.stderr)
         self.assertFalse(output.exists())
 
     def test_remote_wrapper_uses_canonical_body_and_notices_without_git(self):

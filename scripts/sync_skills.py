@@ -11,9 +11,15 @@ PROVIDERS = ('claude', 'cursor', 'openai', 'openclaw', 'test-plugin')
 SKILL_SOURCE = 'mcp/skills'
 INIT = ('submodule', 'update', '--init', '--', CANONICAL)
 OID = re.compile(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', re.IGNORECASE)
+# Apply the publication exclusions to skill path components, not just filenames.
+PRIVATE_SKILL_COMPONENT = re.compile(
+    r'credentials|^(?:\.env(?:$|\.(?!example$))|\.config$|\.superpowers$|reports$|'
+    r'local-mcp\.json$|local-mcp\.mjs$|setup-local-auth\.mjs$|node_modules$|'
+    r'local-preflight-.*\.md$)', re.IGNORECASE,
+)
 
 
-def _safe_path(root: Path, relative: str) -> Path:
+def _safe_path(root: Path, relative: str | Path) -> Path:
     relative = Path(relative)
     if relative.is_absolute() or '..' in relative.parts:
         raise ValueError(f'Unsafe relative path: {relative}')
@@ -45,7 +51,11 @@ def skill_files(root: Path = ROOT) -> tuple[str, ...]:
         for path in pending.pop().iterdir():
             if path.is_symlink():
                 raise ValueError(f'Refusing symlink path: {path}')
-            if path.is_dir():
+            is_dir = path.is_dir()
+            public_credential_skill = is_dir and path.parent == source and path.name == 'secure-credentials'
+            if not public_credential_skill and PRIVATE_SKILL_COMPONENT.search(path.name):
+                raise ValueError(f'Private skill path: {path.relative_to(source)}')
+            if is_dir:
                 if path.parent == source:
                     definition = _regular_file(path, 'SKILL.md')
                     if definition.stat().st_size == 0:
@@ -96,18 +106,22 @@ def synchronize(root: Path = ROOT, check: bool = False, providers=PROVIDERS, *, 
     expected = {Path(name).relative_to('skills') for name in files}
     for provider in providers:
         if isinstance(provider, Path):
+            if '..' in provider.parts:
+                raise ValueError(f'Unsafe package path: {provider}')
             package = provider.absolute()
-            if '..' in package.parts:
-                raise ValueError(f'Unsafe package path: {package}')
-            # A caller can use a filesystem alias above the repo (e.g. macOS /var).
-            # Keep the repository-relative suffix lexical so symlinks in it are rejected.
-            if package.is_relative_to(root):
-                package = _safe_path(root, package.relative_to(root).as_posix())
-            else:
-                for parent in package.parents:
-                    if parent.resolve() == root.resolve():
-                        package = _safe_path(root, package.relative_to(parent).as_posix())
+            if not package.is_relative_to(root):
+                # Permit aliases above the repo (e.g. macOS /var). Find the root
+                # from the outside in so an in-repo link cannot re-anchor the suffix.
+                canonical_root = root.resolve()
+                for parent in reversed(package.parents):
+                    if parent.resolve() == canonical_root:
+                        if parent.is_symlink():
+                            raise ValueError(f'Refusing symlink to repository root: {parent}')
+                        package = root / package.relative_to(parent)
                         break
+                else:
+                    raise ValueError(f'Package path is outside repository: {provider}')
+            package = _safe_path(root, package.relative_to(root))
         else:
             package = _safe_path(root, f'plugins/{provider}')
         extras.extend(_unexpected_entries(_safe_path(package, 'skills'), expected))

@@ -15,14 +15,20 @@ class TaskFirstTests(unittest.TestCase):
         self.assertIn('`ready` before `run_task`', first)
         self.assertIn('references/device-controls.md', first)
 
-    def test_any_device_requires_approval_unless_already_authorized(self):
-        for name in ('mobile-tasks/SKILL.md',
-                     'mobile-tasks/references/device-controls.md',
-                     'onboarding/SKILL.md'):
-            text = (CANONICAL / name).read_text().lower()
-            self.assertIn('any new device unless the user already authorized its creation', text)
-            self.assertIn('approval', text)
-            self.assertNotIn('approval before creating any new paid device', text)
+    def test_cloud_phone_creation_requires_user_confirmation_in_cloud(self):
+        mobile = (CANONICAL / 'mobile-tasks/SKILL.md').read_text().lower()
+        onboarding = (CANONICAL / 'onboarding/SKILL.md').read_text().lower()
+        dashboard = (CANONICAL / 'account-and-billing/references/cloud-dashboard.md').read_text().lower()
+        self.assertIn('route every new cloud phone and account purchases through `account-and-billing`, '
+                      'even if the user already asked to create a phone', mobile)
+        self.assertIn('for other new devices, obtain approval unless the user already authorized creation', mobile)
+        self.assertIn('use `account-and-billing` to obtain approval before creating a cloud phone', onboarding)
+        for term in ('do not call `create_device` to create a cloud phone',
+                     'a request to create a phone is not consent to the workspace default',
+                     '**new device**', 'select **per-minute** or **subscription**',
+                     'review any charges and confirm creation', 'do not switch modes without the user\'s approval',
+                     'continue once the new device id is available'):
+            self.assertIn(term, dashboard)
 
     def test_autonomous_execution_and_safety(self):
         skill = (CANONICAL / 'mobile-tasks/SKILL.md').read_text().lower()
@@ -77,7 +83,7 @@ class TaskFirstTests(unittest.TestCase):
         text = (CANONICAL / 'mobile-tasks/SKILL.md').read_text().lower()
         for term in ('run_task', 'get_task_status', 'expected output', 'low-level', 'manual', 'references/tasks.md'):
             self.assertIn(term, text)
-        self.assertLess(len(text.split()), 450)
+        self.assertLess(len(text.split()), 475)
 
     def test_task_reference_is_in_both_remote_test_packages(self):
         for provider in ('claude', 'openai'):

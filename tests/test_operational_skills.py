@@ -24,8 +24,11 @@ class OperationalSkillsTests(unittest.TestCase):
                 self.assertIn(term, text)
 
     def test_mobile_task_recipe(self):
-        self.assert_terms(self.skill('mobile-tasks'), (
-            'list_devices', 'create_device', 'get_device', 'list_apps_on_device',
+        text = self.skill('mobile-tasks')
+        self.assertNotIn('`create_device`', text)
+        self.assert_terms(text, (
+            'list_devices', 'get_device', 'list_apps_on_device',
+            '**phone creation** in the `account-and-billing` skill', 'continue with the new device id',
             'observe', 'tap', 'run_task', 'maxsteps', 'get_task_status',
             'get_task_summary', 'stop_task', 'screenshot', 'recording', 'credential',
             'terminal', 'duplicate', 'minutes', 'credits', 'reset', 'termination',
@@ -50,7 +53,19 @@ class OperationalSkillsTests(unittest.TestCase):
                 self.assert_terms(text, ('5 minutes', '10 calls', '`terminated`',
                                          '`maintenance`', '`unknown`', '`stopped`',
                                          'device id', 'last verified state',
-                                         'do not create a replacement'))
+                                         'before the user retries in cloud'))
+        onboarding, controls = recipes
+        self.assertIn('do not create a replacement without approval', onboarding.read_text().lower())
+        self.assertIn('if phone creation is uncertain, inspect existing devices', controls.read_text().lower())
+
+    def test_only_proxy_purchases_use_retry_keys(self):
+        for skill in ('onboarding', 'mobile-tasks', 'account-and-billing'):
+            with self.subTest(skill=skill):
+                self.assertNotIn('clientrequestid', self.skill(skill))
+        fleet = self.skill('device-fleet')
+        self.assert_terms(fleet, ('check for existing devices before the user retries in cloud',
+                                  'if the same authorized purchase needs a retry, reuse the original `clientrequestid`',
+                                  'call `connect_buy_proxy({country: "de", type: approvedtype, clientrequestid})`'))
 
     def test_actual_mobile_call_and_billing_contracts(self):
         text = self.skill('mobile-tasks')

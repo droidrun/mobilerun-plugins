@@ -1,8 +1,8 @@
 # Mobilerun for OpenAI
 
-A portable plugin for ChatGPT and Codex with one hosted Mobilerun MCP connection and two practical skills for onboarding and mobile tasks.
+A portable plugin for ChatGPT and Codex with one hosted Mobilerun MCP connection. Start with `onboarding` for setup or `mobile-tasks` for device and app work.
 
-## Package
+## Package highlights
 
 - `plugin.json`: portable identity and OpenAI presentation, onboarding, and draft review cases.
 - `mcp.json`: one Streamable HTTP server at `https://cloud.mobilerun.ai/api/mcp/openai`.
@@ -47,6 +47,6 @@ The manifest's `review.demo_recording_url` points to the [Mobilerun demo recordi
 
 ## Verification boundaries
 
-Repository tests check package structure, portable metadata, endpoint, both skills, square SVG asset, license, marketplace resolution, and linked documentation. They do not exercise the host's plugin-loading interface.
+Repository tests check package structure, portable metadata, endpoint, bundled skills, square SVG asset, license, marketplace resolution, and linked documentation. They do not exercise the host's plugin-loading interface.
 
 Official references: [package format and local marketplaces](https://developers.openai.com/plugins/build/plugins), [submission and review fields](https://developers.openai.com/plugins/deploy/submission), [plugin guidelines](https://developers.openai.com/plugins/plugin-guidelines). OpenAI's submission metadata explicitly supports `review.demo_recording_url`; its published guide also specifies square icons at least 48×48 pixels and all four HTTPS listing URLs for MCP review.
