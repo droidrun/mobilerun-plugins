@@ -42,9 +42,6 @@ class MCPTestPackageTests(unittest.TestCase):
                     self.assertIn('skills/mobile-tasks/SKILL.md', archive.namelist())
                     self.assertFalse(any('workflow-automation' in n or n.startswith('scripts/')
                                          for n in archive.namelist()))
-                    onboarding = archive.read('skills/onboarding/SKILL.md').decode()
-                    self.assertIn('No client authentication', onboarding)
-                    self.assertNotIn('complete browser sign-in', onboarding)
                     self.assertIn('ChatGPT Work' if not claude else 'Claude', archive.read('README.md').decode())
         self.assertEqual(before, {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in before})
 

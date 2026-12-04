@@ -1,5 +1,6 @@
 """Production archives must not depend on or include the local test adapter."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -8,8 +9,12 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
+from scripts.sync_skills import synchronize
+
 ROOT = Path(__file__).resolve().parents[1]
 PROVIDERS = ('claude', 'openai', 'cursor', 'openclaw')
+CANONICAL = 'vendor/mobilerun-skills/mcp/skills'
+NOTICES = ('onboarding/LICENSE', 'mobile-tasks/LICENSE')
 
 
 class ProductionBoundaryTests(unittest.TestCase):
@@ -18,15 +23,27 @@ class ProductionBoundaryTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / 'scripts').mkdir()
-        for name in ('package_plugins.py', 'sync_skills.py'):
+        for name in ('package_plugins.py', 'package_test_plugin.py', 'sync_skills.py'):
             shutil.copy2(ROOT / 'scripts' / name, self.root / 'scripts' / name)
-        shutil.copytree(ROOT / 'shared', self.root / 'shared')
+        shutil.copytree(ROOT / CANONICAL, self.root / CANONICAL)
         for provider in PROVIDERS:
             shutil.copytree(ROOT / 'plugins' / provider, self.root / 'plugins' / provider)
+        self.git_log = self.root / 'git-called'
+        git = self.root / 'git'
+        git.write_text('#!/bin/sh\ntouch git-called\nexit 99\n')
+        git.chmod(0o755)
 
-    def run_packager(self):
-        return subprocess.run([sys.executable, 'scripts/package_plugins.py'], cwd=self.root,
-                              capture_output=True, text=True)
+    def run_packager(self, script='scripts/package_plugins.py', *args):
+        result = subprocess.run([sys.executable, '-B', script, *args], cwd=self.root,
+                                env={**os.environ, 'PATH': f'{self.root}{os.pathsep}{os.environ["PATH"]}'},
+                                capture_output=True, text=True)
+        self.assertFalse(self.git_log.exists(), 'Packager invoked Git')
+        return result
+
+    def assert_notices(self, archive):
+        for name in NOTICES:
+            self.assertIn(f'skills/{name}', archive.namelist())
+            self.assertEqual(archive.read(f'skills/{name}'), (self.root / CANONICAL / name).read_bytes())
 
     def test_packager_neither_creates_nor_overwrites_root_archives(self):
         existing = self.root / 'mobilerun-claude.zip'
@@ -40,10 +57,11 @@ class ProductionBoundaryTests(unittest.TestCase):
                 self.assertFalse((self.root / f'mobilerun-{provider}.zip').exists())
 
     def test_production_only_fixture_packages_without_test_exporter(self):
+        excluded = ('scripts/local-mcp.mjs', 'scripts/setup-local-auth.mjs',
+                    'credentials.json', 'node_modules/dependency/index.js')
         for provider in PROVIDERS:
             package = self.root / 'plugins' / provider
-            for extra in ('scripts/local-mcp.mjs', 'scripts/setup-local-auth.mjs',
-                          'credentials.json', 'node_modules/dependency/index.js'):
+            for extra in excluded:
                 path = package / extra
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('should not be distributed')
@@ -52,9 +70,105 @@ class ProductionBoundaryTests(unittest.TestCase):
         self.assertFalse((self.root / 'zip/test-plugin.zip').exists())
         for provider in PROVIDERS:
             with ZipFile(self.root / 'zip' / f'mobilerun-{provider}.zip') as archive:
-                names = archive.namelist()
-                for forbidden in ('local-mcp.mjs', 'setup-local-auth.mjs', 'credentials', 'node_modules'):
-                    self.assertFalse(any(forbidden in name for name in names), names)
+                self.assert_notices(archive)
+                for name in excluded:
+                    self.assertNotIn(name, archive.namelist())
+
+    def test_new_canonical_skill_reaches_every_production_zip(self):
+        source = self.root / CANONICAL / 'foo/SKILL.md'
+        source.parent.mkdir()
+        source.write_bytes(b'new skill\n')
+        source.with_name('empty.txt').touch()
+        synchronize(self.root.resolve())
+        result = self.run_packager()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for provider in PROVIDERS:
+            with ZipFile(self.root / 'zip' / f'mobilerun-{provider}.zip') as archive:
+                self.assertEqual(archive.read('skills/foo/SKILL.md'), b'new skill\n')
+                self.assertEqual(archive.read('skills/foo/empty.txt'), b'')
+
+    def test_selected_test_package_is_checked_and_exported_without_git(self):
+        package = self.root / 'custom'
+        shutil.copytree(ROOT / 'plugins/test-plugin', package)
+        output = self.root / 'selected.zip'
+        script = 'scripts/package_test_plugin.py'
+        args = ('--package', str(package), '--output', str(output))
+        result = self.run_packager(script, *args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with ZipFile(output) as archive:
+            self.assert_notices(archive)
+        original = output.read_bytes()
+        (package / 'skills/onboarding/LICENSE').write_bytes(b'stale')
+        result = self.run_packager(script, *args)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('out of sync', result.stderr.lower())
+        self.assertEqual(output.read_bytes(), original)
+
+    def test_selected_package_beneath_symlinked_provider_root_is_rejected(self):
+        package = self.root / 'plugins' / 'test-plugin'
+        shutil.copytree(ROOT / 'plugins/test-plugin', package)
+        providers = (self.root / 'plugins').rename(self.root / 'other')
+        (self.root / 'plugins').symlink_to(providers, target_is_directory=True)
+        output = self.root / 'selected.zip'
+        result = self.run_packager('scripts/package_test_plugin.py', '--package', str(package),
+                                   '--output', str(output))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('symlink', result.stderr)
+        self.assertFalse(output.exists())
+
+    def test_selected_package_checks_lexical_paths_under_a_repo_ancestor_alias(self):
+        package = self.root / 'custom'
+        shutil.copytree(ROOT / 'plugins/test-plugin', package)
+        alias = self.root / 'plugins' / 'alias'
+        alias.symlink_to(self.root, target_is_directory=True)
+        output = self.root / 'selected.zip'
+        with tempfile.TemporaryDirectory() as directory:
+            parent_alias = Path(directory) / 'parent'
+            parent_alias.symlink_to(self.root.parent, target_is_directory=True)
+            repo = parent_alias / self.root.name
+            script = 'scripts/package_test_plugin.py'
+            for path, error in ((repo / 'plugins/alias/custom', 'symlink'),
+                                (repo / 'plugins/../custom', 'Unsafe package path')):
+                with self.subTest(path=path):
+                    result = self.run_packager(script, '--package', str(path), '--output', str(output))
+                    self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                    self.assertIn(error, result.stderr)
+                    self.assertFalse(output.exists())
+            result = self.run_packager(script, '--package', str(repo / 'custom'), '--output', str(output))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(output.is_file())
+
+    def test_selected_package_outside_repo_is_rejected(self):
+        output = self.root / 'selected.zip'
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory) / 'custom'
+            shutil.copytree(ROOT / 'plugins/test-plugin', package)
+            result = self.run_packager('scripts/package_test_plugin.py', '--package', str(package),
+                                       '--output', str(output))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('outside repository', result.stderr)
+        self.assertFalse(output.exists())
+
+    def test_remote_wrapper_uses_canonical_body_and_notices_without_git(self):
+        script = 'testing/mcp/package_plugins.py'
+        (self.root / script).parent.mkdir(parents=True)
+        shutil.copy2(ROOT / script, self.root / script)
+        shutil.copytree(ROOT / 'plugins/test-plugin', self.root / 'plugins/test-plugin')
+        url = 'https://example.test/mcp/openai'
+        result = self.run_packager(script, '--url', url)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        _, _, body = (self.root / CANONICAL / 'onboarding/SKILL.md').read_bytes().partition(b'\n---\n')
+        self.assertTrue(body.strip())
+        for provider in ('claude', 'openai'):
+            with ZipFile(self.root / 'zip' / f'test-plugin-{provider}.zip') as archive:
+                self.assert_notices(archive)
+                onboarding = archive.read('skills/onboarding/SKILL.md')
+                wrapper = onboarding.removesuffix(body)
+                self.assertNotEqual(wrapper, onboarding)
+                self.assertIn(url.encode(), wrapper)
+                self.assertIn(b'No client authentication', wrapper)
+                self.assertNotIn(b'complete browser sign-in', wrapper)
+                self.assertEqual(wrapper.count(b'\n---\n'), 1)
 
     def test_invalid_connectors_leave_existing_archive_untouched(self):
         variants = [

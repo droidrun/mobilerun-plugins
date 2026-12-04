@@ -11,7 +11,7 @@ Mobilerun integration packages organized by agent provider. The provider package
 | Mobilerun | Cursor | [Cursor-native package and local installation](plugins/cursor/README.md) |
 | Mobilerun | OpenClaw | [Compatible MCP bundle and publication preflight](plugins/openclaw/README.md) |
 
-All providers include the same two practical skills: `onboarding` for host connection and first-device setup, and `mobile-tasks` for device/app control and bounded agent tasks. Their MCP server tools perform the operations; tasks and devices can consume credits or minutes. Claude selects `https://cloud.mobilerun.ai/api/mcp/claude`; OpenAI selects `https://cloud.mobilerun.ai/api/mcp/openai`. Cursor and OpenClaw retain `https://cloud.mobilerun.ai/api/mcp` until their dedicated profiles are available. Mobilerun documents [browser OAuth](https://docs.mobilerun.ai/mcp-server#oauth-authentication). Credentials are not bundled.
+All providers include the same skill set. Start with `onboarding` for host connection and first-device setup, or `mobile-tasks` for device/app control and bounded agent tasks. Their MCP server tools perform the operations; tasks and devices can consume credits or minutes. Claude selects `https://cloud.mobilerun.ai/api/mcp/claude`; OpenAI selects `https://cloud.mobilerun.ai/api/mcp/openai`. Cursor and OpenClaw retain `https://cloud.mobilerun.ai/api/mcp` until their dedicated profiles are available. Mobilerun documents [browser OAuth](https://docs.mobilerun.ai/mcp-server#oauth-authentication). Credentials are not bundled.
 
 ## Test package
 
@@ -40,6 +40,19 @@ Add providers directly under `plugins/`; no `projects/mobilerun` nesting. Each p
 See the [provider overview](docs/providers.md) for package formats and verification boundaries. A source package is not a verified live installation or approved listing.
 
 ## Check locally
+
+### Sync the bundled skills
+
+Edit skills under `mcp/skills/` in [droidrun/skills](https://github.com/droidrun/skills), not in the plugin folders. The plugin folders keep byte-for-byte copies so Git marketplace installs don't need the submodule. From this repository root:
+
+```bash
+python3 scripts/sync_skills.py          # Initialize the submodule if needed and copy the pinned skills
+python3 scripts/sync_skills.py --check  # Check pin and all five bundles without fetching or writing
+```
+
+To move the pin, run `python3 scripts/sync_skills.py --ref <full-sha-or-branch>`. Review the reported commit, then stage the new gitlink and generated copies together before running `--check`. The script never stages changes and refuses to reset a dirty or already-advanced checkout. ZIP builders need the canonical files for parity checks, but never invoke Git.
+
+### Build and validate the packages
 
 The production provider packages need no dependency installation or compilation. ZIPs are generated locally and are not committed. Build the four production archives independently of Test Plugin:
 

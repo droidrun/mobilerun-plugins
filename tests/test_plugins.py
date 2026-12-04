@@ -6,7 +6,7 @@ import struct
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
-from scripts.sync_skills import REFERENCE_FILES
+from scripts.sync_skills import skill_files
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / 'plugins/claude'
@@ -64,8 +64,7 @@ class ClaudeBundleTests(unittest.TestCase):
     def test_self_contained_declarative_package(self):
         self.assertTrue(PLUGIN.is_dir(), 'Installable plugin folder missing')
         allowed = {'.claude-plugin/plugin.json', '.mcp.json', 'README.md', 'LICENSE',
-                   'assets/icon.png',
-                   *{f'skills/{name}/SKILL.md' for name in ('onboarding', 'mobile-tasks')}, *REFERENCE_FILES}
+                   'assets/icon.png', *skill_files(ROOT)}
         files = set()
         for path in PLUGIN.rglob('*'):
             self.assertFalse(path.is_symlink(), f'Symlink in bundle: {path}')
@@ -79,10 +78,10 @@ class ClaudeBundleTests(unittest.TestCase):
         match = re.match(r'---\nname: ([a-z0-9-]+)\ndescription: ([^\n]+)\n---\n', text)
         self.assertIsNotNone(match, 'Expected plain scalar skill metadata')
         self.assertEqual(match[1], 'onboarding')
-        self.assertTrue(match[2].startswith('Use when'))
+        self.assertTrue(match[2].strip(), 'Expected a nonempty skill description')
         self.assertLess(len(match[0]), 1024)
 
-    def test_exact_two_skills_are_packaged(self):
+    def test_onboarding_and_mobile_tasks_are_packaged(self):
         for name in ('onboarding', 'mobile-tasks'):
             text = self.read(f'skills/{name}/SKILL.md')
             self.assertIn(f'name: {name}', text)
@@ -148,9 +147,9 @@ class OpenAIBundleTests(unittest.TestCase):
         cases = review['test_cases']
         self.assertEqual(len(cases['positive']), 5)
         self.assertEqual(len(cases['negative']), 3)
-        # Includes explicitly authorized provisioning; verify inventory per connection.
+        # Cloud phone creation is a user action, not an MCP call.
         supported = {'list_devices', 'get_device', 'list_apps_on_device',
-                     'list_tasks', 'get_task_status', 'create_device'}
+                     'list_tasks', 'get_task_status'}
         for case in cases['positive']:
             with self.subTest(prompt=case['prompt']):
                 tools = {name.strip() for name in case['tools_triggered'].split(',')}
@@ -168,15 +167,19 @@ class OpenAIBundleTests(unittest.TestCase):
     def test_device_creation_review_cases_respect_slots_and_free_quota(self):
         cases = json.loads((ROOT / 'tests/fixtures/openai-resource-review-cases.json').read_text())
         android = next(case for case in cases['positive'] if 'Android cloud phone' in case['description'])
-        self.assertIn('create_device', android['tools_triggered'])
-        for term in ('android_cloud_phone', 'free quota', 'concurrency', 'Do not purchase'):
+        self.assertEqual(android['tools_triggered'], 'list_devices, get_device')
+        for term in ('free quota', 'concurrency', 'Mobilerun Cloud',
+                     'choose Per-minute billing', 'confirm creation', 'do not call create_device',
+                     'resume with the device ID', 'poll readiness', 'Do not purchase',
+                     'do not use paid fallback'):
             self.assertIn(term, android['expected_behavior'])
         ios = next(case for case in cases['negative'] if 'iOS' in case['description'])
-        self.assertEqual(ios['tools_triggered'], 'list_devices (no create_device)')
+        self.assertEqual(ios['tools_triggered'], 'list_devices')
         self.assertEqual(ios['prompt'], 'Create an iPhone using my included quota. Do not purchase anything.')
         for hint in ('slot', 'eligible', 'android', 'free minutes'):
             self.assertNotIn(hint, ios['prompt'].lower())
-        for term in ('Do not call create_device', 'slot', 'Do not silently substitute Android'):
+        for term in ('Do not call create_device', 'slot', 'Do not silently substitute Android',
+                     'ask whether the user wants that alternative before handing off to Mobilerun Cloud'):
             self.assertIn(term, ios['expected_behavior'])
 
     def test_listing_assets_and_links(self):
@@ -205,7 +208,7 @@ class OpenAIBundleTests(unittest.TestCase):
             if path.is_file():
                 files.add(path.relative_to(self.plugin).as_posix())
         self.assertEqual(files, {'plugin.json', 'mcp.json', 'README.md', 'LICENSE',
-                                 'assets/logo.svg', *{f'skills/{name}/SKILL.md' for name in ('onboarding', 'mobile-tasks')}, *REFERENCE_FILES})
+                                 'assets/logo.svg', *skill_files(ROOT)})
         self.assertEqual(self.read('LICENSE'), (ROOT / 'LICENSE').read_text())
 
     def test_marketplace_resolves_openai_package(self):
@@ -253,7 +256,7 @@ class MarketplaceArtifactTests(unittest.TestCase):
             if path.is_file():
                 files.add(path.relative_to(package).as_posix())
         self.assertEqual(files, {'.claude-plugin/plugin.json', '.mcp.json', 'README.md', 'LICENSE',
-                                 *{f'skills/{name}/SKILL.md' for name in ('onboarding', 'mobile-tasks')}, *REFERENCE_FILES})
+                                 *skill_files(ROOT)})
 
     def test_openai_upload_matches_source_and_has_root_mcp(self):
         package = ROOT / 'plugins/openai'
@@ -290,11 +293,6 @@ class MarketplaceArtifactTests(unittest.TestCase):
         self.assertTrue((package / 'skills/onboarding/SKILL.md').is_file())
         for name in ('mobile-tasks',):
             self.assertTrue((package / f'skills/{name}/SKILL.md').is_file())
-
-    def test_all_host_packages_have_synced_shared_skill_sources(self):
-        from scripts.sync_skills import PROVIDERS, check
-        self.assertEqual(set(PROVIDERS), {'claude', 'openai', 'cursor', 'openclaw', 'test-plugin'})
-        self.assertEqual(check(ROOT), [])
 
 
 class DocumentationTests(unittest.TestCase):
