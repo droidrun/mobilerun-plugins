@@ -99,10 +99,10 @@ def _read_tunnel_output(stream, found):
                 pass
 
 
-def _rpc(url, method, params=None, request_id=1):
+def _rpc(url, method, params=None, request_id=1, *, timeout=HTTP_TIMEOUT):
     payload = json.dumps({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params or {}}).encode()
     request = Request(url, data=payload, headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
-    with urlopen(request, timeout=HTTP_TIMEOUT) as response:
+    with urlopen(request, timeout=timeout) as response:
         if response.status != 200:
             raise RuntimeError("MCP endpoint returned HTTP error")
         raw = response.read(1024 * 1024 + 1)
@@ -121,16 +121,25 @@ def _rpc(url, method, params=None, request_id=1):
     return data["result"]
 
 
-def check_url(url):
-    url = validate_mcp_url(url)
-    _rpc(url, "initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "mobilerun-mcp-check", "version": "1.0"}}, 1)
+def initialize_mcp(url, *, timeout=HTTP_TIMEOUT):
+    _rpc(url, "initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "mobilerun-mcp-check", "version": "1.0"}}, 1, timeout=timeout)
+
+
+def discover_mcp_tools(url, *, timeout=HTTP_TIMEOUT):
+    """Complete initialization and verify that the endpoint offers list_devices."""
     notification = Request(url, data=json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}).encode(), headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
-    with urlopen(notification, timeout=HTTP_TIMEOUT):
+    with urlopen(notification, timeout=timeout):
         pass
-    result = _rpc(url, "tools/list", {}, 2)
+    result = _rpc(url, "tools/list", {}, 2, timeout=timeout)
     names = {tool.get("name") for tool in result.get("tools", []) if isinstance(tool, dict)}
     if "list_devices" not in names:
         raise RuntimeError("MCP endpoint does not advertise list_devices")
+
+
+def check_url(url):
+    url = validate_mcp_url(url)
+    initialize_mcp(url)
+    discover_mcp_tools(url)
     print("MCP initialization succeeded; list_devices is advertised (no device call made).")
     return True
 

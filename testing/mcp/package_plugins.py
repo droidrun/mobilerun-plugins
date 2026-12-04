@@ -39,13 +39,13 @@ def package_contents(provider: str, url: str, local: bool = False) -> dict[str, 
     claude = provider == 'claude'
     manifest_path = '.claude-plugin/plugin.json' if claude else 'plugin.json'
     manifest = json.loads(_regular_file(source, manifest_path).read_text())
-    manifest.update(name='mobilerun-test' if claude else 'mobilerun', version=VERSION,
+    manifest.update(name='mobilerun-test', version=VERSION,
                     description='Temporary remote MCP test connection. Anyone with the URL can act as the bridge account owner.')
     if claude:
         manifest['displayName'] = 'Mobilerun Test'
     else:
         interface = manifest['extensions']['com.openai']['interface']
-        interface.update(displayName='Mobilerun', composerIcon='./assets/logo.svg', logo='./assets/logo.svg',
+        interface.update(displayName='Mobilerun Test', composerIcon='./assets/logo.svg', logo='./assets/logo.svg',
                          shortDescription='Remote MCP test', longDescription=(
             'Remote MCP test connection for ChatGPT Work. No client authentication or local Node.js '
             'bridge is required. Regular chat tool attachment remains unverified. Anyone with the URL '
@@ -81,10 +81,10 @@ def package_contents(provider: str, url: str, local: bool = False) -> dict[str, 
         '---\nname: onboarding\ndescription: Use when checking the Mobilerun tunnel test '
         'connection, finding devices, or setting up a first phone.\n---\n\n'
         '# Connect the remote test plugin\n\n'
-        f'Enable the plugin MCP connection to `{url}` in a compatible host. '
+        'Enable the configured `mobilerun-test` MCP connection in a compatible host. '
         'No client authentication, client API key, browser sign-in, or local Node.js launcher is required. '
         'The server-side bridge supplies its owner credential privately. Never ask for a key in chat. '
-        'Anyone with this URL can access the exposed tools as the owner, including phone control and '
+        'Keep this ZIP private: it grants access to the exposed tools as the owner, including phone control and '
         f'credit-consuming operations. The tunnel is temporary. {test_server_guidance} '
         'If test tools are unavailable, report that '
         'host tool attachment is unverified; do not infer a dead tunnel or successful connection.\n\n'
@@ -97,9 +97,9 @@ def package_contents(provider: str, url: str, local: bool = False) -> dict[str, 
     runtime_guidance = ('Keep `testing/mcp/start-local.sh` running while using this plugin.' if local else
                         'The Mac, Docker MCP origin, bridge, and tunnel must remain running.')
     readme = (
-        f'# {host} remote MCP test plugin\n\nVersion: {VERSION}.\n\nEndpoint: `{url}`\n\n'
-        'No client authentication is required. No credentials are bundled. Anyone with the URL can '
-        'use all exposed tools as the bridge owner, including device control and credit-consuming '
+        f'# {host} remote MCP test plugin\n\nVersion: {VERSION}.\n\nConnection: `mobilerun-test`\n\n'
+        'No client authentication is required. Keep this ZIP private: it grants access to '
+        'the bridge owner’s account through the exposed tools, including device control and credit-consuming '
         'actions. Development testing only; stop the tunnel when finished.\n\n'
         f'{profile_guidance} {runtime_guidance} '
         'Quick Tunnel restarts change the hostname; rebuild both ZIPs with the new URL.\n\n'

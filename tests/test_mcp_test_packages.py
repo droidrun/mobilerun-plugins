@@ -16,6 +16,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'testing/mcp/package_plugins.py'
+LAUNCHER = ROOT / 'testing/mcp/start-local.sh'
 URL = 'https://example.test/mcp/openai'
 
 
@@ -32,24 +33,34 @@ class MCPTestPackageTests(unittest.TestCase):
                            MOBILERUN_API_KEY='fake-test-key')
         return environment, log
 
-    def test_launcher_validates_and_uses_configured_host_port(self):
-        script = ROOT / 'testing/mcp/start-local.sh'
-        text = script.read_text()
-        self.assertIn('MOBILERUN_LOCAL_MCP_PORT', text)
-        self.assertIn('process.env.MOBILERUN_LOCAL_MCP_PORT', text)
-        self.assertIn('127.0.0.1:$port:8080', text)
-        self.assertIn('127.0.0.1:$port/health', text)
-        self.assertIn('host:`127.0.0.1:${port}`', text)
-        self.assertEqual(text.count("host:'127.0.0.1', port, method:req.method"), 2)
-        self.assertNotIn('127.0.0.1:18080', text)
-        self.assertNotIn('port:18080', text)
-        self.assertIn('sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)', text)
+    def stub_launcher_port_binds(self, folder, environment, *, occupied=None):
+        # Run the real preflight, replacing only the bind syscall in Python's stdin script.
+        (Path(folder) / 'sitecustomize.py').write_text('''\
+import errno
+import os
+import socket
+import sys
+
+if sys.argv[0] == '-':
+    class PreflightSocket(socket.socket):
+        def bind(self, address):
+            host, port = address
+            with open(os.environ['STUB_LOG'], 'a') as log:
+                print(f'bind {host}:{port}', file=log)
+            if str(port) == os.environ.get('STUB_OCCUPIED_PORT'):
+                raise OSError(errno.EADDRINUSE, 'Address already in use')
+
+    socket.socket = PreflightSocket
+''')
+        environment.update(PYTHONPATH=folder, STUB_OCCUPIED_PORT=str(occupied or ''))
+
+    def test_launcher_rejects_invalid_host_ports(self):
         with tempfile.TemporaryDirectory() as folder:
             environment, log = self.launcher_environment(folder)
             for port in ('', '0', '65536', '18081', 'abc', '-1', '999999999999999999999'):
                 with self.subTest(port=port):
                     environment['MOBILERUN_LOCAL_MCP_PORT'] = port
-                    result = subprocess.run(['/bin/bash', str(script), '--no-build'], env=environment,
+                    result = subprocess.run(['/bin/bash', str(LAUNCHER), '--no-build'], env=environment,
                                             capture_output=True, text=True)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn('MOBILERUN_LOCAL_MCP_PORT', result.stderr)
@@ -68,6 +79,40 @@ class MCPTestPackageTests(unittest.TestCase):
             self.assertIn(f'Cannot use 127.0.0.1:{port}', result.stderr)
             self.assertFalse(log.exists() and log.read_text())
 
+    def test_launcher_rejects_occupied_proxy_port_before_starting_processes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            environment, log = self.launcher_environment(folder)
+            environment['MOBILERUN_LOCAL_MCP_PORT'] = '19080'
+            self.stub_launcher_port_binds(folder, environment, occupied=18081)
+            result = subprocess.run(['/bin/bash', str(LAUNCHER), '--no-build'], env=environment,
+                                    capture_output=True, text=True, timeout=5)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('Cannot use 127.0.0.1:18081', result.stderr)
+            self.assertEqual(log.read_text().splitlines(), ['bind 127.0.0.1:19080', 'bind 127.0.0.1:18081'])
+
+    def test_launcher_does_not_store_api_key_in_container_environment(self):
+        with tempfile.TemporaryDirectory() as folder:
+            environment, log = self.launcher_environment(folder)
+            environment['MOBILERUN_LOCAL_MCP_PORT'] = '19080'
+            environment['MOBILERUN_CHATGPT_PATH_TOKEN'] = 'a' * 64
+            self.stub_launcher_port_binds(folder, environment)
+            docker = Path(folder) / 'docker'
+            docker.write_text('''\
+#!/bin/sh
+printf 'docker %s\\n' "$1" >> "$STUB_LOG"
+if [ "$1" = create ]; then printf '%s\\n' "$@" >> "$STUB_LOG"; fi
+exit 99
+''')
+            result = subprocess.run(['/bin/bash', str(LAUNCHER), '--no-build'], env=environment,
+                                    capture_output=True, text=True, timeout=5)
+            self.assertEqual(result.returncode, 99, result.stderr)
+            calls = log.read_text().splitlines()
+            self.assertEqual(calls[:4], ['bind 127.0.0.1:19080', 'bind 127.0.0.1:18081',
+                                         'docker container', 'docker create'])
+            args = calls[4:]
+            self.assertIn('127.0.0.1:19080:8080', args)
+            self.assertFalse(any(arg.split('=', 1)[0] == 'MOBILERUN_API_KEY' for arg in args))
+
     def test_launcher_requires_an_existing_git_checkout_before_starting(self):
         environment = os.environ.copy()
         environment.pop('MOBILERUN_MCP_REPO', None)
@@ -81,6 +126,58 @@ class MCPTestPackageTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('git checkout', result.stderr)
 
+    def test_launcher_sends_initialized_before_public_tool_discovery(self):
+        with tempfile.TemporaryDirectory() as folder:
+            environment, log = self.launcher_environment(folder)
+            environment['MOBILERUN_LOCAL_MCP_PORT'] = '19080'
+            environment['MOBILERUN_CHATGPT_PATH_TOKEN'] = 'a' * 64
+            self.stub_launcher_port_binds(folder, environment)
+            for name, body in {
+                'docker': 'case "$1" in container) exit 1 ;; create) echo fake-container ;; esac',
+                'curl': 'case "$*" in *18081*) printf 404 ;; esac',
+                'node': 'exec sleep 30',
+                'cloudflared': 'echo https://fake.trycloudflare.com\nexec sleep 30',
+            }.items():
+                (Path(folder) / name).write_text(f'#!/bin/sh\n{body}\n')
+            with (Path(folder) / 'sitecustomize.py').open('a') as startup:
+                startup.write('''\
+import io
+import json
+import time
+import urllib.request
+
+if 'LOCAL_MCP_URL' in os.environ:
+    time.sleep = lambda seconds: None
+
+    def fake_urlopen(request, timeout):
+        if request == 'https://fake.trycloudflare.com/mcp':
+            # Deliberately fail the check after discovery so the launcher stops before packaging.
+            return io.BytesIO()
+        assert request.full_url == 'https://fake.trycloudflare.com/' + 'a' * 64 + '/mcp/openai'
+        payload = json.loads(request.data)
+        method = payload['method']
+        with open(os.environ['STUB_LOG'], 'a') as log:
+            print('rpc', method, file=log)
+        if method == 'notifications/initialized':
+            assert 'id' not in payload
+            response = io.BytesIO()
+            response.status = 202
+            return response
+        result = ({'tools': [{'name': 'list_devices'}]} if method == 'tools/list' else
+                  {'protocolVersion': '2025-03-26', 'capabilities': {'tools': {}},
+                   'serverInfo': {'name': 'test', 'version': '1'}})
+        response = io.BytesIO(json.dumps({'jsonrpc': '2.0', 'id': payload['id'], 'result': result}).encode())
+        response.status = 200
+        return response
+
+    urllib.request.urlopen = fake_urlopen
+''')
+            result = subprocess.run(['/bin/bash', str(LAUNCHER), '--no-build'], env=environment,
+                                    capture_output=True, text=True, timeout=5)
+            self.assertIn('RuntimeError: Missing-token request was accepted', result.stderr)
+            methods = [line for line in log.read_text().splitlines() if line.startswith('rpc ')]
+            self.assertEqual(methods, ['rpc initialize', 'rpc notifications/initialized', 'rpc tools/list'])
+
     def test_manifest_assets_exist_in_local_and_remote_archives(self):
         builder = self.load_builder()
         with tempfile.TemporaryDirectory() as folder:
@@ -91,7 +188,7 @@ class MCPTestPackageTests(unittest.TestCase):
                 for path in archives:
                     with self.subTest(mode=mode, archive=path.name), zipfile.ZipFile(path) as archive:
                         manifest = json.loads(archive.read('.claude-plugin/plugin.json' if 'claude' in path.name else 'plugin.json'))
-                        self.assertEqual(manifest['name'], 'mobilerun-test' if 'claude' in path.name else 'mobilerun')
+                        self.assertEqual(manifest['name'], 'mobilerun-test')
                         config = json.loads(archive.read('.mcp.json' if 'claude' in path.name else 'mcp.json'))
                         self.assertEqual(list(config['mcpServers']), ['mobilerun-test'])
                         if 'claude' in path.name:
@@ -99,7 +196,7 @@ class MCPTestPackageTests(unittest.TestCase):
                             self.assertEqual(archive.read(manifest['icon']), (ROOT / 'plugins/claude/assets/icon.png').read_bytes())
                         else:
                             interface = manifest['extensions']['com.openai']['interface']
-                            self.assertEqual(interface['displayName'], 'Mobilerun')
+                            self.assertEqual(interface['displayName'], 'Mobilerun Test')
                             for key in ('composerIcon', 'logo'):
                                 self.assertEqual(interface[key], './assets/logo.svg')
                                 self.assertEqual(archive.read(interface[key].removeprefix('./')),
@@ -130,14 +227,12 @@ class MCPTestPackageTests(unittest.TestCase):
                     expected_url = 'https://example.test/' + 'a' * 64 + ('/mcp/claude' if claude else '/mcp/openai')
                     self.assertEqual(server['url'], expected_url)
                     onboarding = archive.read('skills/onboarding/SKILL.md').decode()
-                    self.assertIn(expected_url, onboarding)
                     self.assertIn('No client authentication', onboarding)
                     self.assertNotIn('complete browser sign-in', onboarding)
                     self.assertNotIn('Check the selected account/workspace', onboarding)
                     self.assertIn('MOBILERUN_API_KEY', onboarding)
                     self.assertIn('reimport a fresh ZIP', onboarding)
                     readme = archive.read('README.md').decode()
-                    self.assertIn(expected_url, readme)
                     self.assertIn('start-local.sh', readme)
                     for name, text in [('onboarding', onboarding), ('README', readme)]:
                         with self.subTest(archive=output.name, document=name):
@@ -151,6 +246,30 @@ class MCPTestPackageTests(unittest.TestCase):
                         self.assertIn('`start-local.sh` is running', recovery)
                         self.assertIn('If the tunnel was restarted, reimport a fresh ZIP.', recovery)
                         self.assertIn('do not infer a dead tunnel', onboarding)
+
+    def test_packages_keep_bearer_urls_out_of_onboarding_and_readme(self):
+        builder = self.load_builder()
+        token = 'a' * 64
+        base_url = f'https://example.test/{token}'
+        with tempfile.TemporaryDirectory() as folder:
+            for mode in ('remote', 'local'):
+                output = Path(folder) / mode
+                outputs = (builder.build_local_packages(base_url, output) if mode == 'local' else
+                           builder.build_packages(URL, output))
+                for path in outputs:
+                    claude = 'claude' in path.name
+                    profile = 'claude' if claude else 'openai'
+                    expected_url = f'{base_url}/mcp/{profile}' if mode == 'local' else URL
+                    with zipfile.ZipFile(path) as archive:
+                        config = json.loads(archive.read('.mcp.json' if claude else 'mcp.json'))
+                        self.assertEqual(config['mcpServers']['mobilerun-test']['url'], expected_url)
+                        for name in ('skills/onboarding/SKILL.md', 'README.md'):
+                            with self.subTest(mode=mode, archive=path.name, document=name):
+                                text = archive.read(name).decode()
+                                self.assertNotIn(expected_url, text)
+                                self.assertNotIn(token, text)
+                                self.assertIn('`mobilerun-test`', text)
+                                self.assertNotIn('No credentials are bundled', text)
 
     def test_local_packages_are_copied_to_a_missing_downloads_directory(self):
         builder = self.load_builder()
