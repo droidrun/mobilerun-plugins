@@ -42,4 +42,6 @@ Production packaging (`python3 scripts/package_plugins.py`) builds only the four
 | Cursor | `/api/mcp/cursor` selected | Dedicated route and OAuth metadata previously returned 404; current deployment and authenticated tool filtering require verification. |
 | OpenClaw | `/api/mcp` retained | `/api/mcp/openclaw` and its OAuth resource metadata returned 404; dedicated profile deferred. |
 
-These checks do not establish authenticated tool access or UI compatibility. Cursor/OpenClaw are not silently mapped to another provider's profile; their existing base connection remains until those profiles are added.
+All four hosted provider packages also declare `mobilerun-docs` at `https://docs.mobilerun.ai/mcp` for public docs lookup without sign-in. The OpenAI submission portal connects only one declared server per plugin.
+
+These checks do not establish authenticated tool access or UI compatibility. OpenClaw retains the base device MCP route until its dedicated profile is available.

@@ -1,6 +1,6 @@
 # Mobilerun plugins
 
-Mobilerun integration packages organized by agent provider. The provider packages connect to the public MCP. Development connections are isolated from production packages.
+Mobilerun integration packages organized by agent provider. Development connections are isolated from production packages.
 
 ## Available now
 
@@ -11,7 +11,9 @@ Mobilerun integration packages organized by agent provider. The provider package
 | Mobilerun | Cursor | [Cursor-native package and local installation](plugins/cursor/README.md) |
 | Mobilerun | OpenClaw | [Compatible MCP bundle and publication preflight](plugins/openclaw/README.md) |
 
-All providers include the same two practical skills: `onboarding` for host connection and first-device setup, and `mobile-tasks` for device/app control and bounded agent tasks. Their MCP server tools perform the operations; tasks and devices can consume credits or minutes. Claude selects `https://cloud.mobilerun.ai/api/mcp/claude`; OpenAI selects `https://cloud.mobilerun.ai/api/mcp/openai`. Cursor and OpenClaw retain `https://cloud.mobilerun.ai/api/mcp` until their dedicated profiles are available. Mobilerun documents [browser OAuth](https://docs.mobilerun.ai/mcp-server#oauth-authentication). Credentials are not bundled.
+All providers include the same two practical skills: `onboarding` for host connection and first-device setup, and `mobile-tasks` for device/app control and bounded agent tasks. Their MCP server tools perform the operations; tasks and devices can consume credits or minutes. Claude, OpenAI, and Cursor select `/api/mcp/claude`, `/api/mcp/openai`, and `/api/mcp/cursor` on `https://cloud.mobilerun.ai`. OpenClaw uses the base `/api/mcp` route. Mobilerun documents [browser OAuth](https://docs.mobilerun.ai/mcp-server#oauth-authentication). Credentials are not bundled.
+
+Each provider package also declares `mobilerun-docs` at `https://docs.mobilerun.ai/mcp` for public docs lookup without sign-in.
 
 ## Test package
 

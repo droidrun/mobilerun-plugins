@@ -18,6 +18,8 @@ The archive must have `.claude-plugin/plugin.json` at its root, or inside a sing
 
 Endpoint: `https://cloud.mobilerun.ai/api/mcp/claude`. Follow [Mobilerun's documented OAuth instructions](https://docs.mobilerun.ai/mcp-server#oauth-authentication). No credentials belong in the package or conversation. Installing the plugin alone does not authorize access. A separate custom connector tests the MCP, not the bundled skill; inability to authenticate through that client's supported flow remains a blocker.
 
+The bundle also declares `mobilerun-docs` at `https://docs.mobilerun.ai/mcp` for public docs lookup without sign-in.
+
 ## Use it
 
 - “Help me connect Mobilerun.”

@@ -10,7 +10,9 @@ Copy this entire directory, including `.cursor-plugin/`, `assets/`, and `LICENSE
 
 Restart Cursor or run **Developer: Reload Window**, then open **Customize** and confirm the Mobilerun MCP component is present. Local-plugin imports must be allowed by organization policy; an installed marketplace plugin of the same name takes precedence.
 
-The server URL is `https://cloud.mobilerun.ai/api/mcp/cursor`; there are no bundled API keys, tokens, or client secrets. Follow [Mobilerun's browser OAuth instructions](https://docs.mobilerun.ai/mcp-server#oauth-authentication) through Cursor's connection interface. Actual Cursor login remains unverified; if the required flow is unavailable, report the limitation. Ask “List my Mobilerun devices” to check access without creating resources or starting billed tasks. An empty list is valid. File installation is not proof of authentication or tool access.
+The device MCP URL is `https://cloud.mobilerun.ai/api/mcp/cursor`; there are no bundled API keys, tokens, or client secrets. Follow [Mobilerun's browser OAuth instructions](https://docs.mobilerun.ai/mcp-server#oauth-authentication) through Cursor's connection interface. Actual Cursor login remains unverified; if the required flow is unavailable, report the limitation. Ask “List my Mobilerun devices” to check access without creating resources or starting billed tasks. An empty list is valid. File installation is not proof of authentication or tool access.
+
+The package also declares `mobilerun-docs` at `https://docs.mobilerun.ai/mcp` for public docs lookup without sign-in.
 
 This package explicitly selects the dedicated `/api/mcp/cursor` profile rather than the broader base endpoint. The dedicated route and its OAuth metadata returned 404 during an earlier check; current deployment, browser OAuth, and authenticated tool filtering must be verified before publication. The packaged URL does not prove that the profile is deployed. Existing cached installations may still use the base endpoint; inspect the loaded configuration after reinstalling.
 

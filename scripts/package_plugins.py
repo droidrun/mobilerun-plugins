@@ -42,7 +42,11 @@ def export_provider(provider: str) -> Path:
             raise ValueError(f'Empty distribution file in {provider}: {name}')
     config_name = '.mcp.json' if provider in ('claude', 'openclaw') else 'mcp.json'
     config = json.loads(contents[config_name])
-    expected = {'mcpServers': {'mobilerun': CONNECTORS[provider]}}
+    connector = CONNECTORS[provider]
+    expected = {'mcpServers': {
+        'mobilerun': connector,
+        'mobilerun-docs': {**connector, 'url': 'https://docs.mobilerun.ai/mcp'},
+    }}
     if provider == 'openai':
         expected['$schema'] = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json'
     if config != expected:
