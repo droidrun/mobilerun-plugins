@@ -2,7 +2,7 @@
 
 A compatible MCP bundle for OpenClaw for Android and iOS devices. This is a **Claude-format bundle consumed by OpenClaw**, not a native OpenClaw plugin. Exactly one format marker, `.claude-plugin/plugin.json`, identifies the bundle. It includes `onboarding` for connection and first-device setup, and `mobile-tasks` for device/app control and bounded tasks. OpenClaw skill loading is not tested here. No hooks, local runtime, or dependencies are included.
 
-The root `.mcp.json` declares one hosted server at `https://cloud.mobilerun.ai/api/mcp`, explicitly using `streamable-http` rather than the default SSE transport. Mobilerun documents [browser OAuth](https://docs.mobilerun.ai/mcp-server#oauth-authentication) for this endpoint; use the host's connection flow and do not put credentials in the bundle or chat. OpenClaw runtime authentication remains unverified. Tools, prompts, permissions, and task execution remain on the MCP server. Available tools depend on the authenticated connection and server profile.
+The root `.mcp.json` declares the device MCP at `https://cloud.mobilerun.ai/api/mcp` and `mobilerun-docs` at `https://docs.mobilerun.ai/mcp` for public docs lookup without sign-in. Both use `streamable-http` rather than the default SSE transport. Use the host's [browser OAuth flow](https://docs.mobilerun.ai/mcp-server#oauth-authentication) for the device MCP; do not put credentials in the bundle or chat. OpenClaw runtime authentication remains unverified. Device tools depend on the authenticated connection and server profile.
 
 The dedicated `/api/mcp/openclaw` profile is deferred: that public route and its OAuth metadata returned 404 during verification. This package retains the existing base endpoint until the OpenClaw profile is added; it does not substitute another provider's profile.
 
@@ -36,7 +36,7 @@ Review the source before accepting any install trust prompt. Confirm inspection 
 
 ## Authentication, costs, and data
 
-The hosted MCP requires account authorization. This package contains no token, API key, client secret, or account credentials. Complete authentication using your host's supported connection flow; HTTP bundle detection is not proof that the installed OpenClaw version supports the required OAuth flow. If browser authorization is unavailable, stop and resolve host authentication support rather than disabling authentication or putting credentials into the bundle or chat.
+The device MCP requires account authorization. This package contains no token, API key, client secret, or account credentials. Complete authentication using your host's supported connection flow; HTTP bundle detection is not proof that the installed OpenClaw version supports the required OAuth flow. If browser authorization is unavailable, stop and resolve host authentication support rather than disabling authentication or putting credentials into the bundle or chat.
 
 After successful authorization, ask to list existing Mobilerun devices without creating resources or running tasks. An empty list is a valid successful response. Do not create a billed device or task merely to verify setup. Check your active workspace balance in the Mobilerun dashboard; this bundle cannot grant or transfer credits.
 

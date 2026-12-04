@@ -4,6 +4,10 @@
     "mobilerun": {
       "type": "streamable-http",
       "url": "https://cloud.mobilerun.ai/api/mcp/openai"
+    },
+    "mobilerun-docs": {
+      "type": "streamable-http",
+      "url": "https://docs.mobilerun.ai/mcp"
     }
   }
 }

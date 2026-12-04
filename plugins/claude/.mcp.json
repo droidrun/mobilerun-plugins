@@ -3,6 +3,10 @@
     "mobilerun": {
       "type": "http",
       "url": "https://cloud.mobilerun.ai/api/mcp/claude"
+    },
+    "mobilerun-docs": {
+      "type": "http",
+      "url": "https://docs.mobilerun.ai/mcp"
     }
   }
 }

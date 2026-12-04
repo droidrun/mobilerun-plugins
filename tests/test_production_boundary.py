@@ -57,15 +57,17 @@ class ProductionBoundaryTests(unittest.TestCase):
                     self.assertFalse(any(forbidden in name for name in names), names)
 
     def test_invalid_connectors_leave_existing_archive_untouched(self):
+        config = self.root / 'plugins/claude/.mcp.json'
+        valid = json.loads(config.read_text())
         variants = [
-            {'command': 'node', 'args': ['local-mcp.mjs'], 'env': {'TOKEN': 'secret'}},
-            {'type': 'http', 'url': 'http://localhost:3000/mcp'},
-            {'type': 'http', 'url': 'https://cloud.mobilerun.ai/api/mcp/claude', 'headers': {'Authorization': 'secret'}},
+            ('mobilerun', {'command': 'node', 'args': ['local-mcp.mjs'], 'env': {'TOKEN': 'secret'}}),
+            ('mobilerun', {'type': 'http', 'url': 'http://localhost:3000/mcp'}),
+            ('mobilerun', {'type': 'http', 'url': 'https://cloud.mobilerun.ai/api/mcp/claude', 'headers': {'Authorization': 'secret'}}),
+            ('mobilerun-docs', {'type': 'http', 'url': 'https://example.com/mcp'}),
         ]
-        for connector in variants:
-            with self.subTest(connector=connector):
-                config = self.root / 'plugins/claude/.mcp.json'
-                config.write_text(json.dumps({'mcpServers': {'mobilerun': connector}}))
+        for name, connector in variants:
+            with self.subTest(name=name, connector=connector):
+                config.write_text(json.dumps({'mcpServers': {**valid['mcpServers'], name: connector}}))
                 output = self.root / 'zip/mobilerun-claude.zip'
                 output.parent.mkdir(exist_ok=True)
                 output.write_bytes(b'existing archive')

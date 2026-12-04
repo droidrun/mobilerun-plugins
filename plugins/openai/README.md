@@ -1,11 +1,11 @@
 # Mobilerun for OpenAI
 
-A portable plugin for ChatGPT and Codex with one hosted Mobilerun MCP connection and two practical skills for onboarding and mobile tasks.
+A portable plugin for ChatGPT and Codex with Mobilerun MCP configuration and two skills for onboarding and mobile tasks.
 
 ## Package
 
 - `plugin.json`: portable identity and OpenAI presentation, onboarding, and draft review cases.
-- `mcp.json`: one Streamable HTTP server at `https://cloud.mobilerun.ai/api/mcp/openai`.
+- `mcp.json`: Streamable HTTP device MCP at `https://cloud.mobilerun.ai/api/mcp/openai` and `mobilerun-docs` at `https://docs.mobilerun.ai/mcp` for public docs lookup without sign-in.
 - `skills/onboarding/SKILL.md`: host-specific connection recovery plus synchronized Android and iOS device guidance.
 - `skills/mobile-tasks/SKILL.md`: device and app work, direct control, bounded tasks, results, and recovery.
 - `skills/mobile-tasks/references/`: on-demand task, device-control, and feature guidance.
@@ -39,7 +39,7 @@ ChatGPT/Codex sends requested tool arguments to Mobilerun; authorized responses 
 
 From the repository root, create the archive with `cd plugins/openai && zip -r ../../mobilerun-openai.zip .`. Verify it contains `plugin.json` and `mcp.json` at its root, without a wrapping directory (for example, `unzip -l ../../mobilerun-openai.zip`). This README and command are source-package guidance; the submission ZIP should contain the plugin files, not this README or repository-level marketplace files.
 
-Upload **only this package** through [OpenAI Plugins](https://platform.openai.com/plugins), using **With MCP**. Include MCP in the initial upload; adding MCP to a previously skills-only plugin is not supported. The portal accepts only one connected MCP server per plugin. Do not include repo marketplace files, app references, lifecycle hooks, credentials, or the Claude package in this ZIP.
+Upload **only this package** through [OpenAI Plugins](https://platform.openai.com/plugins), using **With MCP**. Include MCP in the initial upload; adding MCP to a previously skills-only plugin is not supported. The [submission portal](https://developers.openai.com/plugins/deploy/submission#mcp) lets the package declare both servers but connects only one. Select `mobilerun` for device automation and its review cases. Do not include repo marketplace files, app references, lifecycle hooks, credentials, or the Claude package in this ZIP.
 
 Developer/domain verification, authentication checks, and marketplace review are separate from package installation. Follow the provider's current submission requirements; this source package does not establish approval.
 

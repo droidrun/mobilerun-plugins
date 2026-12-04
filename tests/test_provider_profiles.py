@@ -20,18 +20,34 @@ class ProviderProfileTests(unittest.TestCase):
         for package, (config, profile) in PACKAGES.items():
             with self.subTest(package=package):
                 servers = json.loads((ROOT/'plugins'/package/config).read_text())['mcpServers']
-                self.assertEqual(len(servers), 1)
-                server = next(iter(servers.values()))
                 if profile == 'local':
+                    self.assertEqual(set(servers), {'test-plugin'})
+                    server = servers['test-plugin']
                     self.assertEqual(server, {'type': 'stdio', 'command': 'node',
                                               'args': ['${PLUGIN_ROOT}/scripts/local-mcp.mjs']})
                     self.assertIn('http://localhost:8080/mcp/openai',
                                   (ROOT/'plugins'/package/'scripts/local-mcp.mjs').read_text())
                 else:
+                    server = servers['mobilerun']
                     expected = 'https://cloud.mobilerun.ai/api/mcp' + (f'/{profile}' if profile else '')
                     self.assertEqual(server['url'], expected)
                     self.assertNotIn('command', server)
                     self.assertNotIn('headers', server)
+
+    def test_every_hosted_package_exposes_public_docs_mcp(self):
+        for package, transport in {
+            'claude': {'type': 'http'},
+            'cursor': {},
+            'openai': {'type': 'streamable-http'},
+            'openclaw': {'transport': 'streamable-http'},
+        }.items():
+            with self.subTest(package=package):
+                config, _ = PACKAGES[package]
+                servers = json.loads((ROOT/'plugins'/package/config).read_text())['mcpServers']
+                self.assertEqual(set(servers), {'mobilerun', 'mobilerun-docs'})
+                self.assertEqual(servers['mobilerun-docs'], {
+                    **transport, 'url': 'https://docs.mobilerun.ai/mcp',
+                })
 
     def test_zip_exports_match_provider_connections(self):
         for package, (config, profile) in PACKAGES.items():
@@ -42,8 +58,9 @@ class ProviderProfileTests(unittest.TestCase):
                 with zipfile.ZipFile(path) as archive:
                     self.assertIsNone(archive.testzip())
                     self.assertEqual(archive.read(config), (ROOT/'plugins'/package/config).read_bytes())
-                    server = next(iter(json.loads(archive.read(config))['mcpServers'].values()))
+                    servers = json.loads(archive.read(config))['mcpServers']
                     if profile == 'local':
+                        server = servers['test-plugin']
                         self.assertEqual(server['type'], 'stdio')
                         self.assertEqual(server['args'], ['${PLUGIN_ROOT}/scripts/local-mcp.mjs'])
                         self.assertEqual(archive.read('scripts/local-mcp.mjs'),
@@ -51,7 +68,7 @@ class ProviderProfileTests(unittest.TestCase):
                         self.assertIn(b'http://localhost:8080/mcp/openai', archive.read('scripts/local-mcp.mjs'))
                     else:
                         expected = 'https://cloud.mobilerun.ai/api/mcp' + (f'/{profile}' if profile else '')
-                        self.assertEqual(server['url'], expected)
+                        self.assertEqual(servers['mobilerun']['url'], expected)
 
 
 if __name__ == '__main__':

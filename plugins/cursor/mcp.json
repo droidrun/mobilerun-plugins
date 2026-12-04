@@ -2,6 +2,9 @@
   "mcpServers": {
     "mobilerun": {
       "url": "https://cloud.mobilerun.ai/api/mcp/cursor"
+    },
+    "mobilerun-docs": {
+      "url": "https://docs.mobilerun.ai/mcp"
     }
   }
 }
