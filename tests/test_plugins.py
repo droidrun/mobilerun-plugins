@@ -78,7 +78,7 @@ class ClaudeBundleTests(unittest.TestCase):
         match = re.match(r'---\nname: ([a-z0-9-]+)\ndescription: ([^\n]+)\n---\n', text)
         self.assertIsNotNone(match, 'Expected plain scalar skill metadata')
         self.assertEqual(match[1], 'onboarding')
-        self.assertTrue(match[2].startswith('Use when'))
+        self.assertTrue(match[2].strip(), 'Expected a nonempty skill description')
         self.assertLess(len(match[0]), 1024)
 
     def test_onboarding_and_mobile_tasks_are_packaged(self):

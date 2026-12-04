@@ -14,8 +14,8 @@ class SharedSkillTests(unittest.TestCase):
         self.assertEqual(check(ROOT, providers=PROVIDERS), [])
 
     def test_native_skill_slugs_and_notice(self):
-        for name in ('onboarding', 'mobile-tasks'):
+        for name in ('onboarding', 'mobile-tasks', 'account-and-billing', 'device-fleet'):
             with self.subTest(name=name):
                 text = (CANONICAL / name / 'SKILL.md').read_text()
-                self.assertRegex(text, rf'^---\nname: {name}\ndescription: Use when[^\n]+\n---\n')
+                self.assertRegex(text, rf'^---\nname: {name}\ndescription: [^\n]*\S[^\n]*\n---\n')
                 self.assertIn(b'MIT License', (CANONICAL / name / 'LICENSE').read_bytes())

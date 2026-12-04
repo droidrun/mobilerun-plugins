@@ -167,6 +167,7 @@ class ProductionBoundaryTests(unittest.TestCase):
                 self.assertNotEqual(wrapper, onboarding)
                 self.assertIn(url.encode(), wrapper)
                 self.assertIn(b'No client authentication', wrapper)
+                self.assertNotIn(b'complete browser sign-in', wrapper)
                 self.assertEqual(wrapper.count(b'\n---\n'), 1)
 
     def test_invalid_connectors_leave_existing_archive_untouched(self):

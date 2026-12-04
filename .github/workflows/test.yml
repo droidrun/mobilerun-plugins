@@ -1,0 +1,32 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          submodules: true
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Check skill sync
+        run: python3 scripts/sync_skills.py --check
+      - name: Build packages
+        run: |
+          python3 scripts/package_plugins.py
+          python3 scripts/package_test_plugin.py
+      - name: Run tests
+        run: python3 -B -m unittest discover -s tests -v
