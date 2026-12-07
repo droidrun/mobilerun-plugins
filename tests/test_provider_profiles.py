@@ -41,17 +41,17 @@ class ProviderProfileTests(unittest.TestCase):
                 self.assertTrue(path.is_file(), f'Missing refreshed archive: {filename}')
                 with zipfile.ZipFile(path) as archive:
                     self.assertIsNone(archive.testzip())
-                    self.assertEqual(archive.read(config), (ROOT/'plugins'/package/config).read_bytes())
-                    server = next(iter(json.loads(archive.read(config))['mcpServers'].values()))
+                    source_config = (ROOT/'plugins'/package/config).read_bytes()
+                    servers = json.loads(archive.read(config))['mcpServers']
                     if profile == 'local':
-                        self.assertEqual(server['type'], 'stdio')
-                        self.assertEqual(server['args'], ['${PLUGIN_ROOT}/scripts/local-mcp.mjs'])
+                        self.assertEqual(servers, {'mobilerun-test': json.loads(source_config)['mcpServers']['test-plugin']})
                         self.assertEqual(archive.read('scripts/local-mcp.mjs'),
                                          (ROOT/'plugins'/package/'scripts/local-mcp.mjs').read_bytes())
                         self.assertIn(b'http://localhost:8080/mcp/openai', archive.read('scripts/local-mcp.mjs'))
                     else:
+                        self.assertEqual(archive.read(config), source_config)
                         expected = 'https://cloud.mobilerun.ai/api/mcp' + (f'/{profile}' if profile else '')
-                        self.assertEqual(server['url'], expected)
+                        self.assertEqual(next(iter(servers.values()))['url'], expected)
 
 
 if __name__ == '__main__':

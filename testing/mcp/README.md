@@ -49,8 +49,10 @@ python3 testing/mcp/package_plugins.py --url https://example.test/mcp/openai
 
 Outputs (Git-ignored):
 
-- `zip/test-plugin-openai.zip`: portable manifest and remote Streamable HTTP connection, version 0.4.0.
-- `zip/test-plugin-claude.zip`: Claude manifest and HTTP MCP connection, version 0.4.0.
+- `zip/test-plugin-openai.zip`: portable manifest, remote Streamable HTTP connection, and production OpenAI logo, version 0.4.0.
+- `zip/test-plugin-claude.zip`: Claude manifest, HTTP MCP connection, and production Claude icon, version 0.4.0.
+
+Both display as **Mobilerun (Test)** and use the `mobilerun-test` ID, distinct from production. The local and remote OpenAI ZIPs share that test ID; install one or the other, not both.
 
 Both bundle the pinned skills from `droidrun/skills`, with onboarding and mobile-tasks as entry points. They contain no client credential or local launcher. Builds are deterministic for the same source/URL. The origin source packages and `zip/test-plugin.zip` local fallback are untouched. Refresh the test ZIPs whenever the temporary hostname changes. Do not ship these account-delegating development artifacts as production connectors.
 

@@ -34,14 +34,29 @@ class MCPTestPackageTests(unittest.TestCase):
                     self.assertIsNone(archive.testzip())
                     claude = 'claude' in output.name
                     config = json.loads(archive.read('.mcp.json' if claude else 'mcp.json'))
-                    server, = config['mcpServers'].values()
-                    self.assertEqual(server, {'type': 'http' if claude else 'streamable-http', 'url': URL})
+                    self.assertEqual(config['mcpServers'], {
+                        'mobilerun-test': {'type': 'http' if claude else 'streamable-http', 'url': URL},
+                    })
                     manifest = json.loads(archive.read('.claude-plugin/plugin.json' if claude else 'plugin.json'))
+                    self.assertEqual(manifest['name'], 'mobilerun-test')
                     self.assertEqual(manifest['version'], '0.4.0')
+                    if claude:
+                        self.assertEqual(manifest['displayName'], 'Mobilerun (Test)')
+                        self.assertEqual(manifest['icon'], 'assets/icon.png')
+                        self.assertEqual(archive.read('assets/icon.png'),
+                                         (ROOT / 'plugins/claude/assets/icon.png').read_bytes())
+                    else:
+                        interface = manifest['extensions']['com.openai']['interface']
+                        self.assertEqual(interface['displayName'], 'Mobilerun (Test)')
+                        self.assertEqual(interface['logo'], './assets/logo.svg')
+                        self.assertEqual(interface['composerIcon'], './assets/logo.svg')
+                        self.assertEqual(archive.read('assets/logo.svg'),
+                                         (ROOT / 'plugins/openai/assets/logo.svg').read_bytes())
                     self.assertIn('skills/onboarding/SKILL.md', archive.namelist())
                     self.assertIn('skills/mobile-tasks/SKILL.md', archive.namelist())
                     self.assertFalse(any(n.startswith('scripts/') for n in archive.namelist()))
-                    self.assertIn('ChatGPT Work' if not claude else 'Claude', archive.read('README.md').decode())
+                    readme = archive.read('README.md').decode()
+                    self.assertIn('ChatGPT Work' if not claude else 'Claude', readme)
         self.assertEqual(before, {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in before})
 
     def test_invalid_urls_fail_without_touching_outputs(self):

@@ -23,7 +23,7 @@ class ProductionBoundaryTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / 'scripts').mkdir()
-        for name in ('package_plugins.py', 'package_test_plugin.py', 'sync_skills.py'):
+        for name in ('package_plugins.py', 'package_test_plugin.py', 'packaging_branding.py', 'sync_skills.py'):
             shutil.copy2(ROOT / 'scripts' / name, self.root / 'scripts' / name)
         shutil.copytree(ROOT / CANONICAL, self.root / CANONICAL)
         for provider in PROVIDERS:

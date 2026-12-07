@@ -11,8 +11,8 @@ The bridge is a narrow, stateless JSON-RPC relay: it accepts newline-delimited J
 ## Install or update
 
 1. Start the local MCP server. From this repository root, run `node plugins/test-plugin/scripts/setup-local-auth.mjs` and enter the key at its hidden local terminal prompt. The helper saves it outside the package in `~/.config/mobilerun/local-mcp.json` with private permissions. Do not put the key in the command line or chat.
-2. Disconnect the old cloud-backed Test Plugin connection. Refresh or reinstall **Test Plugin** version **0.3.0** from the local plugins source or the rebuilt ZIP, then restart the host. Do not reuse a saved cloud URL override. The marketplace points to this directory, not the ZIP.
-3. Open a new chat, select Test Plugin, and use `list_devices` to verify access. Do not provision devices or run paid tasks merely to test the connection.
+2. Disconnect the old cloud-backed Test Plugin connection. Install version **0.3.0** as **Test Plugin** from the repo-local marketplace or as **Mobilerun (Test)** from the rebuilt ZIP, then restart the host. Do not reuse a saved cloud URL override. The marketplace points to this directory, not the ZIP.
+3. Open a new chat, select the plugin you installed, and use `list_devices` to verify access. Do not provision devices or run paid tasks merely to test the connection.
 
 Host support for executing the bridge and authenticated access must be verified in the actual host; installing the package alone does not establish a working connection. If the host cannot run this stdio bridge, another compatible local adapter is needed.
 
@@ -25,4 +25,4 @@ python3 scripts/package_test_plugin.py
 python3 -m unittest discover -s tests -v
 ```
 
-The exporter writes `zip/test-plugin.zip` with allowlisted plugin files and no credentials or local server. Local marketplace installation and public-directory publication are separate. This package has not been submitted, approved, or verified in a live authenticated ChatGPT session. Original package files are MIT licensed.
+The exporter writes `zip/test-plugin.zip` with allowlisted plugin files and the production OpenAI logo, but no credentials or local server. The ZIP uses `mobilerun-test`, distinct from production. The remote OpenAI test ZIP shares that ID; install one or the other. Local marketplace installation and public-directory publication are separate. This package has not been submitted, approved, or verified in a live authenticated ChatGPT session. Original package files are MIT licensed.

@@ -1,5 +1,6 @@
 """Export Test Plugin's runtime package with the local stdio bridge and no credentials."""
 import argparse
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -7,6 +8,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from scripts.packaging_branding import brand_test_manifest
 from scripts.sync_skills import regular_file, safe_path, skill_contents, skill_drift, skill_files
 
 DISTRIBUTION_FILES = (
@@ -31,6 +33,16 @@ def package_plugin(package: Path, destination: Path) -> int:
             raise ValueError(f'Empty distribution file: {name}')
         contents[name] = data
     contents.update(skills)
+    manifest = json.loads(contents['plugin.json'])
+    logo = brand_test_manifest(manifest)
+    manifest['description'] = 'Local MCP via stdio bridge (test)'
+    manifest['extensions']['com.openai']['interface']['shortDescription'] = manifest['description']
+    config = json.loads(contents['mcp.json'])
+    server, = config['mcpServers'].values()
+    config['mcpServers'] = {manifest['name']: server}
+    contents['plugin.json'] = (json.dumps(manifest, indent=2) + '\n').encode()
+    contents['mcp.json'] = (json.dumps(config, indent=2) + '\n').encode()
+    contents[logo] = regular_file(ROOT / 'plugins/openai', logo).read_bytes()
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=destination.parent, prefix='.test-plugin-', suffix='.zip', delete=False) as file:
         temporary = Path(file.name)

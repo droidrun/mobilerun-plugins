@@ -73,7 +73,7 @@ class TestPluginArchiveTests(unittest.TestCase):
             for name in expected:
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes((PACKAGE / name).read_bytes() if name.startswith('skills/')
+                path.write_bytes((PACKAGE / name).read_bytes() if name.startswith('skills/') or name.endswith('.json')
                                  else f'fixture {name}'.encode())
             (root / '.env').write_text('not for distribution')
             (root / 'server').mkdir()
@@ -82,12 +82,25 @@ class TestPluginArchiveTests(unittest.TestCase):
             exporter.package_plugin(root, output)
             with zipfile.ZipFile(output) as archive:
                 self.assertIsNone(archive.testzip())
-                self.assertEqual(set(archive.namelist()), expected)
+                self.assertCountEqual(archive.namelist(), expected | {'assets/logo.svg'})
                 self.assertIn('skills/onboarding/SKILL.md', archive.namelist())
                 self.assertIn('skills/mobile-tasks/SKILL.md', archive.namelist())
                 self.assertNotIn('.env', archive.namelist())
-                for name in archive.namelist():
+                for name in expected - {'plugin.json', 'mcp.json'}:
                     self.assertEqual(archive.read(name), (root / name).read_bytes())
+                manifest = json.loads(archive.read('plugin.json'))
+                self.assertEqual(manifest['name'], 'mobilerun-test')
+                interface = manifest['extensions']['com.openai']['interface']
+                self.assertEqual(interface['displayName'], 'Mobilerun (Test)')
+                self.assertEqual(interface['logo'], './assets/logo.svg')
+                self.assertEqual(interface['composerIcon'], './assets/logo.svg')
+                self.assertEqual(archive.read('assets/logo.svg'),
+                                 (ROOT / 'plugins/openai/assets/logo.svg').read_bytes())
+                source_config = json.loads((PACKAGE / 'mcp.json').read_bytes())
+                self.assertEqual(json.loads(archive.read('mcp.json'))['mcpServers'],
+                                 {'mobilerun-test': source_config['mcpServers']['test-plugin']})
+                self.assertEqual((root / 'plugin.json').read_bytes(), (PACKAGE / 'plugin.json').read_bytes())
+                self.assertEqual((root / 'mcp.json').read_bytes(), (PACKAGE / 'mcp.json').read_bytes())
 
     def test_missing_or_symlinked_input_cannot_replace_existing_archive(self):
         exporter = self.exporter()

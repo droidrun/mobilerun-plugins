@@ -10,6 +10,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from scripts.packaging_branding import TEST_DISPLAY_NAME, brand_test_manifest
 from scripts.sync_skills import CANONICAL, SKILL_SOURCE, check, regular_file, skill_files
 
 VERSION = '0.4.0'
@@ -38,11 +39,10 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
     claude = provider == 'claude'
     manifest_path = '.claude-plugin/plugin.json' if claude else 'plugin.json'
     manifest = json.loads(regular_file(source, manifest_path).read_text())
-    manifest.update(name='mobilerun-tunnel-test' if claude else 'test-plugin', version=VERSION,
+    icon = brand_test_manifest(manifest, claude=claude)
+    manifest.update(version=VERSION,
                     description='Temporary remote MCP test connection. No client authentication required.')
-    if claude:
-        manifest['displayName'] = 'Mobilerun Tunnel Test'
-    else:
+    if not claude:
         interface = manifest['extensions']['com.openai']['interface']
         interface.update(shortDescription='Remote MCP test', longDescription=(
             'Remote MCP test connection for ChatGPT Work. No client authentication or local Node.js '
@@ -51,7 +51,7 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
         ))
         manifest['keywords'] = ['mobilerun', 'mcp', 'testing', 'remote']
     server = {'type': 'http' if claude else 'streamable-http', 'url': url}
-    config = {'mcpServers': {'mobilerun-tunnel-test' if claude else 'test-plugin': server}}
+    config = {'mcpServers': {manifest['name']: server}}
     if not claude:
         config = {'$schema': 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json', **config}
     canonical = regular_file(ROOT, f'{CANONICAL}/{SKILL_SOURCE}/onboarding/SKILL.md').read_bytes()
@@ -71,7 +71,7 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
     ).encode() + canonical[frontmatter.end():]
     host = 'Claude' if claude else 'ChatGPT Work'
     readme = (
-        f'# {host} remote MCP test plugin\n\nVersion: {VERSION}.\n\nEndpoint: `{url}`\n\n'
+        f'# {TEST_DISPLAY_NAME} — {host} remote MCP test plugin\n\nVersion: {VERSION}.\n\nEndpoint: `{url}`\n\n'
         'No client authentication is required. No credentials are bundled. Anyone with the URL can '
         'use all exposed tools as the bridge owner, including device control and credit-consuming '
         'actions. Development testing only; stop the tunnel when finished.\n\n'
@@ -86,6 +86,8 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
            'use `claude --plugin-dir ./extracted-plugin`. Other Claude surfaces may require their own '
            'connector setup; importing skills does not prove MCP tool availability. Native host use '
            'must be tested separately.\n' if claude else
+           f'The local and remote OpenAI test ZIPs share the `{manifest["name"]}` ID; '
+           'treat them as alternatives.\n\n'
            'Import in the supported ChatGPT plugin UI and enable the connection. This setup was '
            'reported working in ChatGPT Work; tool attachment in regular chats is not established.\n')
     )
@@ -94,6 +96,7 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
         '.mcp.json' if claude else 'mcp.json': (json.dumps(config, indent=2) + '\n').encode(),
         'README.md': readme.encode(),
         'LICENSE': regular_file(source, 'LICENSE').read_bytes(),
+        icon: regular_file(ROOT, f'plugins/{provider}/{icon}').read_bytes(),
         **{name: onboarding if name == 'skills/onboarding/SKILL.md' else regular_file(source, name).read_bytes()
            for name in skill_files(ROOT)},
     }
