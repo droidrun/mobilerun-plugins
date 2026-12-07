@@ -90,8 +90,13 @@ class PublicationSafetyTests(unittest.TestCase):
             self.check_archive(package, archive_path)
 
     def check_archive(self, package, archive_path):
-        expected = {p.relative_to(package).as_posix(): p.read_bytes()
-                    for p in package.rglob('*') if p.is_file()}
+        expected = {}
+        for path in package.rglob('*'):
+            relative = path.relative_to(package)
+            if relative.parts[0] == 'skills' and any(part.startswith('.') for part in relative.parts[1:]):
+                continue
+            if path.is_file():
+                expected[relative.as_posix()] = path.read_bytes()
         with zipfile.ZipFile(archive_path) as archive:
             entries = [entry for entry in archive.infolist() if not entry.is_dir()]
             self.assertEqual(len(entries), len(expected))

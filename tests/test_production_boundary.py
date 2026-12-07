@@ -58,7 +58,23 @@ class ProductionBoundaryTests(unittest.TestCase):
 
     def test_production_only_fixture_packages_without_test_exporter(self):
         excluded = ('scripts/local-mcp.mjs', 'scripts/setup-local-auth.mjs',
-                    'credentials.json', 'node_modules/dependency/index.js')
+                    'credentials.json', 'node_modules/dependency/index.js', 'skills/onboarding/.DS_Store',
+                    'skills/onboarding/.cache/visible.md')
+        for name in ('onboarding/.DS_Store', 'onboarding/.cache/visible.md'):
+            path = self.root / CANONICAL / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        (self.root / 'vendor/mobilerun-skills/.git').write_text('checkout metadata')
+        runtime = {
+            'claude': ('.claude-plugin/plugin.json', '.mcp.json', 'assets/icon.png'),
+            'openai': ('plugin.json', 'mcp.json', 'assets/logo.svg'),
+            'cursor': ('.cursor-plugin/plugin.json', 'mcp.json', 'assets/logo.svg'),
+            'openclaw': ('.claude-plugin/plugin.json', '.mcp.json'),
+        }
+        canonical = self.root / CANONICAL
+        skills = [f'skills/{path.relative_to(canonical).as_posix()}'
+                  for path in canonical.rglob('*') if path.is_file()
+                  and not any(part.startswith('.') for part in path.relative_to(canonical).parts)]
         for provider in PROVIDERS:
             package = self.root / 'plugins' / provider
             for extra in excluded:
@@ -71,8 +87,16 @@ class ProductionBoundaryTests(unittest.TestCase):
         for provider in PROVIDERS:
             with ZipFile(self.root / 'zip' / f'mobilerun-{provider}.zip') as archive:
                 self.assert_notices(archive)
-                for name in excluded:
-                    self.assertNotIn(name, archive.namelist())
+                self.assertEqual(sorted(archive.namelist()), sorted([
+                    'README.md', 'LICENSE', *runtime[provider], *skills,
+                ]))
+
+    def test_production_packager_refuses_stale_provider_copies(self):
+        (self.root / 'plugins/openclaw/skills/onboarding/SKILL.md').write_bytes(b'stale')
+        result = self.run_packager()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('out of sync', result.stderr.lower())
+        self.assertFalse((self.root / 'zip').exists())
 
     def test_new_canonical_skill_reaches_every_production_zip(self):
         source = self.root / CANONICAL / 'foo/SKILL.md'
@@ -103,6 +127,13 @@ class ProductionBoundaryTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn('out of sync', result.stderr.lower())
         self.assertEqual(output.read_bytes(), original)
+        (package / 'skills/onboarding/LICENSE').write_bytes(
+            (self.root / CANONICAL / 'onboarding/LICENSE').read_bytes())
+        (package / 'skills/onboarding/unexpected.md').touch()
+        result = self.run_packager(script, *args)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('out of sync', result.stderr.lower())
+        self.assertEqual(output.read_bytes(), original)
 
     def test_selected_package_beneath_symlinked_provider_root_is_rejected(self):
         package = self.root / 'plugins' / 'test-plugin'
@@ -127,7 +158,8 @@ class ProductionBoundaryTests(unittest.TestCase):
             parent_alias.symlink_to(self.root.parent, target_is_directory=True)
             repo = parent_alias / self.root.name
             script = 'scripts/package_test_plugin.py'
-            for path, error in ((repo / 'plugins/alias/custom', 'symlink'),
+            for path, error in ((self.root / 'plugins/alias/custom', 'symlink'),
+                                (repo / 'plugins/alias/custom', 'symlink'),
                                 (repo / 'plugins/../custom', 'Unsafe package path')):
                 with self.subTest(path=path):
                     result = self.run_packager(script, '--package', str(path), '--output', str(output))
@@ -169,6 +201,24 @@ class ProductionBoundaryTests(unittest.TestCase):
                 self.assertIn(b'No client authentication', wrapper)
                 self.assertNotIn(b'complete browser sign-in', wrapper)
                 self.assertEqual(wrapper.count(b'\n---\n'), 1)
+
+    def test_remote_packager_refuses_stale_provider_copies(self):
+        script = 'testing/mcp/package_plugins.py'
+        (self.root / script).parent.mkdir(parents=True)
+        shutil.copy2(ROOT / script, self.root / script)
+        shutil.copytree(ROOT / 'plugins/test-plugin', self.root / 'plugins/test-plugin')
+        args = ('--url', 'https://example.test/mcp/openai')
+        for provider in ('claude', 'test-plugin'):
+            with self.subTest(provider=provider):
+                skill = self.root / 'plugins' / provider / 'skills/mobile-tasks/SKILL.md'
+                original = skill.read_bytes()
+                skill.write_bytes(b'stale')
+                result = self.run_packager(script, *args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((self.root / 'zip').exists())
+                skill.write_bytes(original)
+        result = self.run_packager(script, *args)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_invalid_connectors_leave_existing_archive_untouched(self):
         variants = [

@@ -43,14 +43,16 @@ See the [provider overview](docs/providers.md) for package formats and verificat
 
 ### Sync the bundled skills
 
-Edit skills under `mcp/skills/` in [droidrun/skills](https://github.com/droidrun/skills), not in the plugin folders. The plugin folders keep byte-for-byte copies so Git marketplace installs don't need the submodule. From this repository root:
+Edit skills under `mcp/skills/` in [droidrun/skills](https://github.com/droidrun/skills), not in the plugin folders. The plugin folders keep byte-for-byte copies so Git marketplace installs don't need the submodule. Like the MCP catalog, sync and packaging ignore files and directories starting with a dot inside the skills tree. From this repository root:
 
 ```bash
 python3 scripts/sync_skills.py          # Initialize the submodule if needed and copy the pinned skills
 python3 scripts/sync_skills.py --check  # Check pin and all five bundles without fetching or writing
 ```
 
-To move the pin, run `python3 scripts/sync_skills.py --ref <full-sha-or-branch>`. Review the reported commit, then stage the new gitlink and generated copies together before running `--check`. The script never stages changes and refuses to reset a dirty or already-advanced checkout. ZIP builders need the canonical files for parity checks, but never invoke Git.
+To move the pin, run `python3 scripts/sync_skills.py --ref <full-sha-or-branch>`. Review the reported commit, then stage the new gitlink and generated copies together before running `--check`. The script never stages changes, and checks that the starting checkout matches the gitlink and that its bundled skill files match the pinned commit.
+
+When a reference removes an individual file, sync removes its generated copies only if their bytes still match the old pin. Unexpected entries and edited retired files stop the sync before any bundle changes. Sync restores the prior submodule checkout so you can review and clear the reported entries, then rerun the same `--ref` command. If Git blocks the restore, preserve any local changes and run the restore command printed by sync before retrying. ZIP builders need the canonical files for parity checks, but never invoke Git.
 
 ### Build and validate the packages
 
@@ -65,6 +67,8 @@ The local adapter and credential setup helper belong only to Test Plugin, not pr
 ```bash
 python3 scripts/package_test_plugin.py
 ```
+
+Use `--package <path>` to build from a different directory inside this checkout. The directory cannot be reached through a symlink inside the repo or a `..` path. Its visible skill files must match the canonical checkout byte for byte.
 
 Then validate the generated artifacts and source:
 

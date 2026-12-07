@@ -10,7 +10,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from scripts.sync_skills import CANONICAL, SKILL_SOURCE, _regular_file, check, skill_files
+from scripts.sync_skills import CANONICAL, SKILL_SOURCE, check, regular_file, skill_files
 
 VERSION = '0.4.0'
 ARTIFACTS = ('test-plugin-openai.zip', 'test-plugin-claude.zip')
@@ -37,7 +37,7 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
     source = ROOT / 'plugins' / ('claude' if provider == 'claude' else 'test-plugin')
     claude = provider == 'claude'
     manifest_path = '.claude-plugin/plugin.json' if claude else 'plugin.json'
-    manifest = json.loads(_regular_file(source, manifest_path).read_text())
+    manifest = json.loads(regular_file(source, manifest_path).read_text())
     manifest.update(name='mobilerun-tunnel-test' if claude else 'test-plugin', version=VERSION,
                     description='Temporary remote MCP test connection. No client authentication required.')
     if claude:
@@ -54,7 +54,7 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
     config = {'mcpServers': {'mobilerun-tunnel-test' if claude else 'test-plugin': server}}
     if not claude:
         config = {'$schema': 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json', **config}
-    canonical = _regular_file(ROOT, f'{CANONICAL}/{SKILL_SOURCE}/onboarding/SKILL.md').read_bytes()
+    canonical = regular_file(ROOT, f'{CANONICAL}/{SKILL_SOURCE}/onboarding/SKILL.md').read_bytes()
     frontmatter = re.match(rb'\A---\r?\n.*?\r?\n---\r?\n', canonical, flags=re.DOTALL)
     if not frontmatter or not canonical[frontmatter.end():].strip():
         raise ValueError('Canonical onboarding must have frontmatter and a nonempty body')
@@ -78,7 +78,8 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
         'This uses the bridge route /mcp/openai and the origin OpenAI policy profile, not a '
         'Claude-specific profile. The Mac, Docker MCP origin, bridge, and tunnel must remain running. '
         'Quick Tunnel restarts change the hostname; rebuild both ZIPs with the new URL.\n\n'
-        'Bundled skills: onboarding and mobile-tasks. Verify initialization and tool discovery first, '
+        'Skills are bundled from droidrun/skills. Start with onboarding or mobile-tasks. '
+        'Verify initialization and tool discovery first, '
         'then explicitly request list_devices to verify account access. Do not create devices just '
         'to test installation. Backend usage is still subject to the account plan and billing.\n\n'
         + ('Extract the ZIP and load its folder in a compatible Claude plugin host. With Claude Code, '
@@ -92,8 +93,8 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
         manifest_path: (json.dumps(manifest, indent=2) + '\n').encode(),
         '.mcp.json' if claude else 'mcp.json': (json.dumps(config, indent=2) + '\n').encode(),
         'README.md': readme.encode(),
-        'LICENSE': _regular_file(source, 'LICENSE').read_bytes(),
-        **{name: onboarding if name == 'skills/onboarding/SKILL.md' else _regular_file(source, name).read_bytes()
+        'LICENSE': regular_file(source, 'LICENSE').read_bytes(),
+        **{name: onboarding if name == 'skills/onboarding/SKILL.md' else regular_file(source, name).read_bytes()
            for name in skill_files(ROOT)},
     }
 

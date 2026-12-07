@@ -52,7 +52,7 @@ Outputs (Git-ignored):
 - `zip/test-plugin-openai.zip`: portable manifest and remote Streamable HTTP connection, version 0.4.0.
 - `zip/test-plugin-claude.zip`: Claude manifest and HTTP MCP connection, version 0.4.0.
 
-Both include onboarding and mobile-tasks, no client credential, and no local launcher. Builds are deterministic for the same source/URL. The origin source packages and `zip/test-plugin.zip` local fallback are untouched. Refresh the test ZIPs whenever the temporary hostname changes. Do not ship these account-delegating development artifacts as production connectors.
+Both bundle the pinned skills from `droidrun/skills`, with onboarding and mobile-tasks as entry points. They contain no client credential or local launcher. Builds are deterministic for the same source/URL. The origin source packages and `zip/test-plugin.zip` local fallback are untouched. Refresh the test ZIPs whenever the temporary hostname changes. Do not ship these account-delegating development artifacts as production connectors.
 
 For ChatGPT, this setup was reported working in **Work** mode; regular chat can load skills without exposing bundled MCP tools. No claim of regular-chat support follows from a healthy endpoint. For Claude, load the extracted plugin directory in a compatible plugin host (Claude Code supports `claude --plugin-dir ./extracted-plugin`); validate and test that host separately. Uploading files alone is not evidence of callable tools.
 

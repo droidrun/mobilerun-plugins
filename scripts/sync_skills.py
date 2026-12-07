@@ -10,16 +10,20 @@ CANONICAL = 'vendor/mobilerun-skills'
 PROVIDERS = ('claude', 'cursor', 'openai', 'openclaw', 'test-plugin')
 SKILL_SOURCE = 'mcp/skills'
 INIT = ('submodule', 'update', '--init', '--', CANONICAL)
+DETACH = ('checkout', '--detach', '--no-overwrite-ignore', '--no-recurse-submodules')
 OID = re.compile(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', re.IGNORECASE)
 # Apply the publication exclusions to skill path components, not just filenames.
 PRIVATE_SKILL_COMPONENT = re.compile(
-    r'credentials|^(?:\.env(?:$|\.(?!example$))|\.config$|\.superpowers$|reports$|'
-    r'local-mcp\.json$|local-mcp\.mjs$|setup-local-auth\.mjs$|node_modules$|'
-    r'local-preflight-.*\.md$)', re.IGNORECASE,
+    r'(?:credentials(?:\.json)?|reports|local-mcp\.json|local-mcp\.mjs|'
+    r'setup-local-auth\.mjs|node_modules|local-preflight-.*\.md)', re.IGNORECASE,
 )
 
 
-def _safe_path(root: Path, relative: str | Path) -> Path:
+class ExtraSkillEntries(ValueError):
+    """The provider tree has extra entries that sync cannot remove safely."""
+
+
+def safe_path(root: Path, relative: str | Path) -> Path:
     relative = Path(relative)
     if relative.is_absolute() or '..' in relative.parts:
         raise ValueError(f'Unsafe relative path: {relative}')
@@ -35,8 +39,8 @@ def _safe_path(root: Path, relative: str | Path) -> Path:
     return path
 
 
-def _regular_file(root: Path, relative: str) -> Path:
-    path = _safe_path(root, relative)
+def regular_file(root: Path, relative: str) -> Path:
+    path = safe_path(root, relative)
     if not path.is_file():
         raise ValueError(f'Expected regular file inside package: {path}')
     return path
@@ -44,20 +48,21 @@ def _regular_file(root: Path, relative: str) -> Path:
 
 def skill_files(root: Path = ROOT) -> tuple[str, ...]:
     """List canonical skill assets as package-relative paths."""
-    source = _safe_path(root, f'{CANONICAL}/{SKILL_SOURCE}')
+    source = safe_path(root, f'{CANONICAL}/{SKILL_SOURCE}')
     files = []
     pending = [source]
     while pending:
         for path in pending.pop().iterdir():
+            if path.name.startswith('.'):
+                continue
             if path.is_symlink():
                 raise ValueError(f'Refusing symlink path: {path}')
             is_dir = path.is_dir()
-            public_credential_skill = is_dir and path.parent == source and path.name == 'secure-credentials'
-            if not public_credential_skill and PRIVATE_SKILL_COMPONENT.search(path.name):
+            if PRIVATE_SKILL_COMPONENT.fullmatch(path.name):
                 raise ValueError(f'Private skill path: {path.relative_to(source)}')
             if is_dir:
                 if path.parent == source:
-                    definition = _regular_file(path, 'SKILL.md')
+                    definition = regular_file(path, 'SKILL.md')
                     if definition.stat().st_size == 0:
                         raise ValueError(f'Empty skill definition: {definition}')
                 pending.append(path)
@@ -80,6 +85,8 @@ def _unexpected_entries(root: Path, files: set[Path]) -> list[Path]:
     extras = []
     while pending:
         for path in pending.pop().iterdir():
+            if path.name.startswith('.'):
+                continue
             if path.is_symlink():
                 raise ValueError(f'Refusing symlink path: {path}')
             relative = path.relative_to(root)
@@ -90,60 +97,62 @@ def _unexpected_entries(root: Path, files: set[Path]) -> list[Path]:
     return sorted(extras)
 
 
-def synchronize(root: Path = ROOT, check: bool = False, providers=PROVIDERS, *, pin: str | None = None) -> list[str]:
+def skill_contents(root: Path, files: tuple[str, ...]) -> dict[str, bytes]:
+    source = safe_path(root, f'{CANONICAL}/{SKILL_SOURCE}')
+    return {name: regular_file(source, name.removeprefix('skills/')).read_bytes() for name in files}
+
+
+def skill_drift(package: Path, contents: dict[str, bytes]) -> tuple[dict[Path, bytes], list[Path]]:
+    """Return missing or stale files and unexpected entries without changing the package."""
+    expected = {Path(name).relative_to('skills') for name in contents}
+    extras = _unexpected_entries(safe_path(package, 'skills'), expected)
+    updates = {}
+    for name, content in contents.items():
+        target = safe_path(package, name)
+        if target.exists() and not target.is_file():
+            raise ValueError(f'Expected regular destination file: {target}')
+        if not target.is_file() or target.read_bytes() != content:
+            updates[target] = content
+    return updates, extras
+
+
+def synchronize(root: Path = ROOT, check: bool = False, providers=PROVIDERS, *,
+                pin: str | None = None, previous: dict[str, bytes] | None = None) -> list[str]:
     """Compare or copy skills. Verify against Git only when the CLI supplies a pin."""
     root = Path(root).absolute()
     files = skill_files(root)
     if pin is not None:
-        _verify_pinned_assets(_safe_path(root, CANONICAL), pin, files)
-    contents = {}
-    for name in files:
-        source = _regular_file(root, f"{CANONICAL}/{SKILL_SOURCE}/{name.removeprefix('skills/')}")
-        contents[name] = source.read_bytes()
+        _verify_pinned_assets(safe_path(root, CANONICAL), pin, files)
+    contents = skill_contents(root, files)
+    retired = (previous or {}).keys() - contents.keys()
 
     extras = []
+    removals = []
     updates = {}
-    expected = {Path(name).relative_to('skills') for name in files}
     for provider in providers:
-        if isinstance(provider, Path):
-            if '..' in provider.parts:
-                raise ValueError(f'Unsafe package path: {provider}')
-            package = provider.absolute()
-            if not package.is_relative_to(root):
-                # Permit aliases above the repo (e.g. macOS /var). Find the root
-                # from the outside in so an in-repo link cannot re-anchor the suffix.
-                canonical_root = root.resolve()
-                for parent in reversed(package.parents):
-                    if parent.resolve() == canonical_root:
-                        if parent.is_symlink():
-                            raise ValueError(f'Refusing symlink to repository root: {parent}')
-                        package = root / package.relative_to(parent)
-                        break
-                else:
-                    raise ValueError(f'Package path is outside repository: {provider}')
-            package = _safe_path(root, package.relative_to(root))
-        else:
-            package = _safe_path(root, f'plugins/{provider}')
-        extras.extend(_unexpected_entries(_safe_path(package, 'skills'), expected))
-        for name, content in contents.items():
-            target = _safe_path(package, name)
-            if target.exists() and not target.is_file():
-                raise ValueError(f'Expected regular destination file: {target}')
-            if not target.is_file() or target.read_bytes() != content:
-                updates[target] = content
+        package = safe_path(root, f'plugins/{provider}')
+        changes, unexpected = skill_drift(package, contents)
+        updates.update(changes)
+        for path in unexpected:
+            name = path.relative_to(package).as_posix()
+            if previous is not None and name in retired and path.is_file() and path.read_bytes() == previous[name]:
+                removals.append(path)
+            else:
+                extras.append(path)
     if not check:
         if extras:
-            raise ValueError('Remove extra provider skill entries explicitly, then rerun sync: '
-                             + ', '.join(map(str, extras)))
+            raise ExtraSkillEntries('Remove extra provider skill entries explicitly, then rerun sync: '
+                                    + ', '.join(map(str, extras)))
+        for path in removals:
+            path.unlink()
         for path, content in updates.items():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)
-    return [path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
-            for path in (*updates, *extras)]
+    return [path.relative_to(root).as_posix() for path in (*updates, *removals, *extras)]
 
 
 def check(root: Path = ROOT, providers=PROVIDERS) -> list[str]:
-    """Return drift for provider names or explicit package paths, without Git or writes."""
+    """Return drift for provider names, without Git or writes."""
     return synchronize(root, check=True, providers=providers)
 
 
@@ -172,8 +181,6 @@ def _verify_checkout(checkout: Path, expected: str) -> None:
     if head != expected:
         raise ValueError(f'{checkout}: HEAD {head} does not match expected gitlink/commit {expected}. '
                          'Review the checkout and index; refusing to reset it.')
-    if _git(checkout, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none'):
-        raise ValueError(f'{checkout}: dirty checkout; preserve or remove local changes before sync.')
 
 
 def _verify_pinned_assets(checkout: Path, pin: str, files: tuple[str, ...]) -> None:
@@ -184,7 +191,8 @@ def _verify_pinned_assets(checkout: Path, pin: str, files: tuple[str, ...]) -> N
             continue
         metadata, path = line.split('\t', 1)
         mode, kind, oid = metadata.split()
-        if len(Path(path).relative_to(SKILL_SOURCE).parts) < 2:
+        parts = Path(path).relative_to(SKILL_SOURCE).parts
+        if any(part.startswith('.') for part in parts) or len(parts) < 2:
             continue
         if kind == 'blob' and mode in ('100644', '100755'):
             entries[path] = oid
@@ -204,18 +212,22 @@ def _verify_pinned_assets(checkout: Path, pin: str, files: tuple[str, ...]) -> N
             raise ValueError(f'{checkout}: {path} differs from pinned commit {pin}.')
 
 
-def _prepare_checkout(root: Path, ref: str | None, *, check_only: bool) -> str:
-    checkout = _safe_path(root, CANONICAL)
+def _prepare_checkout(root: Path, ref: str | None, *, check_only: bool) -> tuple[str, str, dict[str, bytes]]:
+    checkout = safe_path(root, CANONICAL)
     pin = _gitlink(root)
-    if not _safe_path(checkout, '.git').exists():
+    if not safe_path(checkout, '.git').exists():
         if check_only:
             raise ValueError(f'Missing checkout at {checkout}; run git {" ".join(INIT)}.')
         if checkout.exists() and (not checkout.is_dir() or any(checkout.iterdir())):
             raise ValueError(f'{checkout}: existing path is not a submodule checkout.')
         _git(root, *INIT)
-    _verify_checkout(_safe_path(root, CANONICAL), pin)
+    _verify_checkout(safe_path(root, CANONICAL), pin)
     commit = pin
+    previous = {}
     if ref is not None:
+        files = skill_files(root)
+        _verify_pinned_assets(checkout, pin, files)
+        previous = skill_contents(root, files)
         if not OID.fullmatch(ref):
             ref = f'refs/heads/{ref}'
             _git(checkout, 'check-ref-format', ref)
@@ -223,11 +235,9 @@ def _prepare_checkout(root: Path, ref: str | None, *, check_only: bool) -> str:
         commit = _git(checkout, 'rev-parse', '--verify', 'FETCH_HEAD^{commit}')
         if not OID.fullmatch(commit):
             raise ValueError(f'Invalid commit resolved from {ref}: {commit}')
-        _git(checkout, 'checkout', '--detach', '--no-overwrite-ignore', '--no-recurse-submodules', commit)
+        _git(checkout, *DETACH, commit)
         _verify_checkout(checkout, commit)
-        print(f'Resolved {commit}; ' + (f'pending gitlink for {CANONICAL} (not staged).'
-                                       if commit != pin else 'gitlink unchanged.'))
-    return commit
+    return pin, commit, previous
 
 
 def main(argv=None) -> int:
@@ -237,11 +247,23 @@ def main(argv=None) -> int:
     mode.add_argument('--ref', metavar='SHA_OR_BRANCH', help='fetch an explicit full SHA or branch from origin')
     args = parser.parse_args(argv)
     try:
-        pin = _prepare_checkout(ROOT, args.ref, check_only=args.check)
-        pending = synchronize(ROOT, check=args.check, pin=pin)
+        pin, commit, previous = _prepare_checkout(ROOT, args.ref, check_only=args.check)
+        try:
+            pending = synchronize(ROOT, check=args.check, pin=commit, previous=previous)
+        except ExtraSkillEntries as error:
+            if commit != pin:
+                try:
+                    _git(safe_path(ROOT, CANONICAL), *DETACH, pin)
+                except (OSError, ValueError) as rollback_error:
+                    raise ValueError(f'{error}\nCould not restore the prior checkout: {rollback_error}\n'
+                                     f'Before retrying, run: git -C {CANONICAL} {" ".join(DETACH)} {pin}') from error
+            raise
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
+    if args.ref is not None:
+        print(f'Resolved {commit}; ' + (f'pending gitlink for {CANONICAL} (not staged).'
+                                       if commit != pin else 'gitlink unchanged.'))
     if pending:
         print(('Out of sync: ' if args.check else 'Updated: ') + ', '.join(pending),
               file=sys.stderr if args.check else sys.stdout)

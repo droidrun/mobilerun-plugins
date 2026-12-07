@@ -28,9 +28,9 @@ class SkillSyncTests(unittest.TestCase):
         self.git_root = self.vendor
         self.checkout_head = NEXT
         self.fetched = None
-        self.dirty = ''
         self.overlay_matches_pin = True
         self.pinned_files = set(FILES)
+        self.retired_file = None
         self.calls = []
         self.seed_checkout()
         for provider in PROVIDERS:
@@ -64,13 +64,10 @@ class SkillSyncTests(unittest.TestCase):
                 value = f'{self.git_root}\n'
             elif args == ('rev-parse', '--verify', 'HEAD^{commit}'):
                 value = f'{self.head}\n'
-            elif args == ('status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none'):
-                value = self.dirty
             elif (args[:3] == ('ls-tree', '-rz', '--full-tree') and args[3] in (self.pin, self.fetched)
                   and args[4:] == ('--', 'mcp/skills')):
                 value = ''.join(f'100644 blob {PIN}\tmcp/skills/{path}\0' for path in self.pinned_files)
             elif args[:3] == ('hash-object', '--no-filters', '--'):
-                self.assertCountEqual(args[3:], (f'mcp/skills/{path}' for path in self.pinned_files))
                 value = '\n'.join(NEXT if not self.overlay_matches_pin and path.endswith('onboarding/SKILL.md')
                                   else PIN for path in args[3:])
             elif args in [('fetch', '--no-tags', '--no-recurse-submodules', '--', 'origin', ref)
@@ -83,6 +80,16 @@ class SkillSyncTests(unittest.TestCase):
                 value = f'{self.fetched}\n'
             elif args == ('checkout', '--detach', '--no-overwrite-ignore', '--no-recurse-submodules', self.fetched):
                 self.head = self.checkout_head
+                if self.retired_file:
+                    (self.vendor / sync.SKILL_SOURCE / self.retired_file).unlink()
+                    self.pinned_files.remove(self.retired_file)
+                value = ''
+            elif args == ('checkout', '--detach', '--no-overwrite-ignore', '--no-recurse-submodules', self.pin):
+                self.head = self.pin
+                if self.retired_file:
+                    (self.vendor / sync.SKILL_SOURCE / self.retired_file).write_bytes(
+                        f'{self.retired_file}\r\n'.encode())
+                    self.pinned_files.add(self.retired_file)
                 value = ''
             else:
                 self.fail(f'Unexpected submodule command: {args!r}')
@@ -121,7 +128,7 @@ class SkillSyncTests(unittest.TestCase):
                      'foo/assets/empty.txt': b'',
                      'secure-credentials/SKILL.md': b'public guidance',
                      'secure-credentials/references/guide.md': b'public reference',
-                     'mobile-tasks/references/new.md': b'another reference'}
+                     'mobile-tasks/references/rotate-credentials-guide.md': b'another reference'}
         for name, data in additions.items():
             path = self.vendor / 'mcp/skills' / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -136,9 +143,8 @@ class SkillSyncTests(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), data)
 
     def test_private_skill_paths_are_rejected_before_updating_any_bundle(self):
-        for name, component in (('onboarding/credentials/account.json', 'credentials'),
-                                ('onboarding/assets/.env.local', '.env.local'),
-                                ('onboarding/secure-credentials/account.json', 'secure-credentials')):
+        for name, component in (('onboarding/references/credentials/account.json', 'credentials'),
+                                ('onboarding/references/credentials.json', 'credentials.json')):
             with self.subTest(path=name):
                 path = self.vendor / sync.SKILL_SOURCE / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -154,7 +160,26 @@ class SkillSyncTests(unittest.TestCase):
                         self.assertFalse(self.target(provider, name).exists())
                 finally:
                     path.unlink()
-                    path.parent.rmdir()
+                    if path.parent.name == 'credentials':
+                        path.parent.rmdir()
+
+    def test_dotfiles_are_ignored_by_inventory_sync_and_check(self):
+        names = ('onboarding/.env.local', 'onboarding/.cache/nested.md', '.hidden/SKILL.md')
+        for name in names:
+            path = self.vendor / sync.SKILL_SOURCE / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'ignored')
+        self.pinned_files.update(names)
+        result, output = self.run_sync()
+        self.assertEqual(result, 0, output)
+        self.assertCountEqual(sync.skill_files(self.root), [f'skills/{name}' for name in FILES])
+        for name in names:
+            path = self.target(name=name)
+            self.assertFalse(path.exists())
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'ignored destination entry')
+        result, output = self.run_sync('--check')
+        self.assertEqual(result, 0, output)
 
     def test_extra_skill_directory_is_reported_and_never_deleted(self):
         sync.synchronize(self.root)
@@ -190,6 +215,42 @@ class SkillSyncTests(unittest.TestCase):
         self.assert_no_git_writes()
         self.assertEqual(self.target().stat().st_mtime_ns, snapshot)
 
+    def test_ref_removes_only_unmodified_copies_of_retired_assets(self):
+        for modified in (True, False):
+            with self.subTest(modified=modified):
+                self.seed_checkout()
+                self.pinned_files = set(FILES)
+                self.retired_file = 'mobile-tasks/references/features.md'
+                sync.synchronize(self.root)
+                retired = self.target(name=self.retired_file)
+                if modified:
+                    retired.write_bytes(b'local edit')
+                result, output = self.run_sync('--ref', 'reviewed')
+                self.assertEqual(result, int(modified), output)
+                if modified:
+                    self.assertEqual(self.head, self.pin, output)
+                    self.assertEqual(retired.read_bytes(), b'local edit')
+                    self.assertTrue(all(self.target(provider, self.retired_file).is_file()
+                                        for provider in PROVIDERS))
+                    retired.write_bytes(f'{self.retired_file}\r\n'.encode())
+                else:
+                    self.assertFalse(any(self.target(provider, self.retired_file).exists()
+                                         for provider in PROVIDERS))
+
+    def test_ref_blocked_by_extra_can_retry_after_removing_it(self):
+        sync.synchronize(self.root)
+        extra = self.target(name='onboarding/extra.md')
+        extra.touch()
+        status, output = self.run_sync('--ref', 'reviewed')
+        self.assertEqual(status, 1, output)
+        self.assertIn('onboarding/extra.md', output)
+        self.assertEqual(self.head, self.pin, output)
+        self.assertTrue(extra.exists())
+        extra.unlink()
+        status, output = self.run_sync('--ref', 'reviewed')
+        self.assertEqual(status, 0, output)
+        self.assertEqual(self.head, NEXT)
+
     def test_explicit_sha_fetches_and_verifies_detached_head(self):
         self.checkout_head = PIN
         result, output = self.run_sync('--ref', PIN)
@@ -199,15 +260,13 @@ class SkillSyncTests(unittest.TestCase):
         self.assertIn((self.vendor, ('checkout', '--detach', '--no-overwrite-ignore', '--no-recurse-submodules', PIN)),
                       self.calls)
 
-    def test_same_sha_dirty_checkout_refuses_before_fetch(self):
-        for status in (' M onboarding/SKILL.md\n', '?? untracked\n'):
-            with self.subTest(status=status):
-                self.dirty = status
-                result, output = self.run_sync('--ref', PIN)
-                self.assertEqual(result, 1, output)
-                self.assertIn('dirty', output)
-                self.assert_no_git_writes()
-                self.assertEqual(self.target().read_bytes(), b'old')
+    def test_ref_refuses_modified_canonical_bytes_before_fetch(self):
+        self.overlay_matches_pin = False
+        result, output = self.run_sync('--ref', PIN)
+        self.assertEqual(result, 1, output)
+        self.assertIn('onboarding/SKILL.md differs from pinned commit', output)
+        self.assert_no_git_writes()
+        self.assertEqual(self.target().read_bytes(), b'old')
 
     def test_wrong_root_or_post_switch_commit_protects_copies(self):
         self.git_root = self.root
@@ -256,15 +315,14 @@ class SkillSyncTests(unittest.TestCase):
         self.assertIn('symlink', output)
         self.assert_no_git_writes()
 
-    def test_check_refuses_git_mismatch_dirty_or_missing_without_writes(self):
+    def test_check_refuses_git_mismatch_or_missing_without_writes(self):
         sync.synchronize(self.root)
-        for pin, head, root, dirty, diagnostic in (
-                (PIN, NEXT, self.vendor, '', 'HEAD'),
-                (PIN, PIN, self.vendor, ' M onboarding/SKILL.md\n', 'dirty'),
-                (PIN, PIN, self.root, '', 'root'),
-                ('', PIN, self.vendor, '', 'gitlink')):
+        for pin, head, root, diagnostic in (
+                (PIN, NEXT, self.vendor, 'HEAD'),
+                (PIN, PIN, self.root, 'root'),
+                ('', PIN, self.vendor, 'gitlink')):
             with self.subTest(diagnostic=diagnostic):
-                self.pin, self.head, self.git_root, self.dirty = pin, head, root, dirty
+                self.pin, self.head, self.git_root = pin, head, root
                 result, output = self.run_sync('--check')
                 self.assertEqual(result, 1, output)
                 self.assertIn(diagnostic, output)

@@ -73,7 +73,8 @@ class TestPluginArchiveTests(unittest.TestCase):
             for name in expected:
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text('fixture ' + name)
+                path.write_bytes((PACKAGE / name).read_bytes() if name.startswith('skills/')
+                                 else f'fixture {name}'.encode())
             (root / '.env').write_text('not for distribution')
             (root / 'server').mkdir()
             (root / 'server/legacy-runtime.mjs').write_text('not the active connector')
@@ -84,7 +85,6 @@ class TestPluginArchiveTests(unittest.TestCase):
                 self.assertEqual(set(archive.namelist()), expected)
                 self.assertIn('skills/onboarding/SKILL.md', archive.namelist())
                 self.assertIn('skills/mobile-tasks/SKILL.md', archive.namelist())
-                self.assertNotIn('skills/workflow-automation/SKILL.md', archive.namelist())
                 self.assertNotIn('.env', archive.namelist())
                 for name in archive.namelist():
                     self.assertEqual(archive.read(name), (root / name).read_bytes())
@@ -96,7 +96,7 @@ class TestPluginArchiveTests(unittest.TestCase):
             for name in (*exporter.DISTRIBUTION_FILES, *exporter.skill_files(ROOT)):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text('fixture')
+                path.write_bytes((PACKAGE / name).read_bytes())
             output = Path(temporary) / 'test-plugin.zip'
             exporter.package_plugin(root, output)
             before = output.read_bytes()

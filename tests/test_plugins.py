@@ -2,7 +2,9 @@
 import json
 from pathlib import Path
 import re
+import shutil
 import struct
+import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
@@ -62,16 +64,32 @@ class ClaudeBundleTests(unittest.TestCase):
             self.assertTrue(resolved.exists(), f'Missing bundled link: {target}')
 
     def test_self_contained_declarative_package(self):
-        self.assertTrue(PLUGIN.is_dir(), 'Installable plugin folder missing')
+        self.assert_declarative_package(PLUGIN)
+
+    def assert_declarative_package(self, package):
+        self.assertTrue(package.is_dir(), 'Installable plugin folder missing')
         allowed = {'.claude-plugin/plugin.json', '.mcp.json', 'README.md', 'LICENSE',
                    'assets/icon.png', *skill_files(ROOT)}
         files = set()
-        for path in PLUGIN.rglob('*'):
+        for path in package.rglob('*'):
+            relative = path.relative_to(package)
+            if relative.parts[0] == 'skills' and any(part.startswith('.') for part in relative.parts[1:]):
+                continue
             self.assertFalse(path.is_symlink(), f'Symlink in bundle: {path}')
             if path.is_file():
-                files.add(path.relative_to(PLUGIN).as_posix())
+                files.add(relative.as_posix())
                 self.assertLess(path.stat().st_size, 256 * 1024)
         self.assertEqual(files, allowed)
+
+    def test_bundle_inventory_ignores_dot_components_in_skills(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory) / 'claude'
+            shutil.copytree(PLUGIN, package)
+            for name in ('skills/onboarding/.DS_Store', 'skills/onboarding/.cache/visible.md'):
+                path = package / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            self.assert_declarative_package(package)
 
     def test_skill_discoverable(self):
         text = self.read('skills/onboarding/SKILL.md')

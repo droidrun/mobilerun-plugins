@@ -40,8 +40,7 @@ class MCPTestPackageTests(unittest.TestCase):
                     self.assertEqual(manifest['version'], '0.4.0')
                     self.assertIn('skills/onboarding/SKILL.md', archive.namelist())
                     self.assertIn('skills/mobile-tasks/SKILL.md', archive.namelist())
-                    self.assertFalse(any('workflow-automation' in n or n.startswith('scripts/')
-                                         for n in archive.namelist()))
+                    self.assertFalse(any(n.startswith('scripts/') for n in archive.namelist()))
                     self.assertIn('ChatGPT Work' if not claude else 'Claude', archive.read('README.md').decode())
         self.assertEqual(before, {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in before})
 
