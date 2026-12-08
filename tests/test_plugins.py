@@ -39,12 +39,16 @@ class ClaudeBundleTests(unittest.TestCase):
         self.assertEqual(config, {'mcpServers': {'mobilerun': {
             'type': 'http', 'url': 'https://cloud.mobilerun.ai/api/mcp/claude'}}})
 
-    def test_directory_privacy_link(self):
-        from urllib.parse import urlsplit
+    def test_directory_listing_links(self):
         manifest = json.loads(self.read('.claude-plugin/plugin.json'))
-        privacy = urlsplit(manifest.get('privacyPolicyUrl', ''))
-        self.assertEqual(privacy.scheme, 'https')
-        self.assertTrue(privacy.netloc)
+        for field, url in {
+            'documentationUrl': 'https://docs.mobilerun.ai',
+            'supportUrl': 'https://docs.mobilerun.ai/support',
+            'privacyPolicyUrl': 'https://cloud.mobilerun.ai/legal/privacy-policy',
+            'termsOfServiceUrl': 'https://cloud.mobilerun.ai/legal/terms-of-service',
+        }.items():
+            with self.subTest(field=field):
+                self.assertEqual(manifest.get(field), url)
 
     def test_directory_icon_is_bundled_square_png(self):
         manifest = json.loads(self.read('.claude-plugin/plugin.json'))
@@ -150,7 +154,7 @@ class OpenAIBundleTests(unittest.TestCase):
         self.assertEqual(manifest['$schema'],
                          'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json')
         self.assertEqual(manifest['name'], 'mobilerun')
-        self.assertEqual(manifest['version'], '0.1.0')
+        self.assertEqual(manifest['version'], '0.1.1')
         self.assertEqual(manifest['license'], 'MIT')
         extension = manifest['extensions']['com.openai']
         skill = extension['onboardingSkill']

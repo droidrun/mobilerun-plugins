@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "mobilerun",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Connect ChatGPT and Codex to Mobilerun's hosted MCP for Android and iOS device automation, with account and connection onboarding.",
   "author": {
     "name": "Droidrun",
@@ -84,7 +84,7 @@
         }
       },
       "publication": {
-        "release_notes": "Initial 0.1.0 submission package with onboarding and mobile-task skills, hosted Mobilerun MCP integration, privacy and resource-usage disclosures, five positive and three negative review cases, a Loom walkthrough, and the public plugin repository link."
+        "release_notes": "Updates bundled skills to clarify when to use Mobilerun, which actions require approval, and which account actions users complete themselves."
       }
     }
   }
