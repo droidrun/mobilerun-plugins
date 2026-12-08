@@ -6,6 +6,9 @@ import tempfile
 import unittest
 import zipfile
 
+from package_fixture import package_fixture
+from scripts.sync_skills import skill_contents
+
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / 'plugins' / 'test-plugin'
 
@@ -63,17 +66,19 @@ class TestPluginArchiveTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('package_test_plugin', script)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        module.ROOT = package_fixture(self)
         return module
 
     def test_archive_has_only_portable_runtime_files(self):
         exporter = self.exporter()
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / 'plugin with spaces'
-            inputs = {*exporter.DISTRIBUTION_FILES, *exporter.skill_files(ROOT)}
+            source = exporter.ROOT / 'plugins/test-plugin'
+            inputs = {*exporter.DISTRIBUTION_FILES, *skill_contents(exporter.ROOT, source)}
             for name in inputs:
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes((PACKAGE / name).read_bytes() if name.startswith('skills/') or name.endswith('.json')
+                path.write_bytes((source / name).read_bytes() if name.startswith('skills/') or name.endswith('.json')
                                  else f'fixture {name}'.encode())
             (root / '.env').write_text('not for distribution')
             (root / 'server').mkdir()
@@ -107,10 +112,11 @@ class TestPluginArchiveTests(unittest.TestCase):
         exporter = self.exporter()
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / 'plugin'
-            for name in (*exporter.DISTRIBUTION_FILES, *exporter.skill_files(ROOT)):
+            source = exporter.ROOT / 'plugins/test-plugin'
+            for name in (*exporter.DISTRIBUTION_FILES, *skill_contents(exporter.ROOT, source)):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes((PACKAGE / name).read_bytes())
+                path.write_bytes((source / name).read_bytes())
             output = Path(temporary) / 'test-plugin.zip'
             exporter.package_plugin(root, output)
             before = output.read_bytes()

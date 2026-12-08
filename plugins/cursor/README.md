@@ -4,6 +4,8 @@ Connect Cursor to the [Mobilerun](https://mobilerun.ai) hosted MCP for Android a
 
 The package bundles skills in the standard `skills/<name>/SKILL.md` layout. Start with `onboarding` for connection and first-device setup, or `mobile-tasks` for device/app control and bounded tasks. Tasks and devices can consume credits or minutes.
 
+`skills.json` selects the `cursor` profile. Profile skill folders replace same-named shared folders; `exclude` only removes shared skills. To refresh after an upstream change, run `python3 scripts/sync_skills.py --ref <full-sha-or-branch>` from the repository root. Do not edit generated skills here.
+
 ## Install locally
 
 Copy this entire directory, including `.cursor-plugin/`, `assets/`, and `LICENSE`, to `~/.cursor/plugins/local/mobilerun`. Do not link to a repository outside the local-plugin directory: Cursor skips those symlinks. Do not overwrite an existing installation without checking it first.

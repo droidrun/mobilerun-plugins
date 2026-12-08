@@ -1,5 +1,6 @@
 """Sync canonical Mobilerun skills; each provider's skills/ tree is fully generated."""
 import argparse
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -8,7 +9,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 CANONICAL = 'vendor/mobilerun-skills'
 PROVIDERS = ('claude', 'cursor', 'openai', 'openclaw', 'test-plugin')
-SKILL_SOURCE = 'mcp/skills'
+SHARED = 'mcp/shared'
+LEGACY = 'mcp/skills'
 INIT = ('submodule', 'update', '--init', '--', CANONICAL)
 DETACH = ('checkout', '--detach', '--no-overwrite-ignore', '--no-recurse-submodules')
 OID = re.compile(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', re.IGNORECASE)
@@ -42,9 +44,8 @@ def regular_file(root: Path, relative: str) -> Path:
     return path
 
 
-def skill_files(root: Path = ROOT) -> tuple[str, ...]:
-    """List canonical skill assets as package-relative paths."""
-    source = safe_path(root, f'{CANONICAL}/{SKILL_SOURCE}')
+def _source_assets(source: Path) -> tuple[str, ...]:
+    """List visible assets relative to a shared or profile folder."""
     files = []
     pending = [source]
     while pending:
@@ -69,7 +70,41 @@ def skill_files(root: Path = ROOT) -> tuple[str, ...]:
                 raise ValueError(f'Expected regular skill asset: {path}')
     if any('\\' in name for name in files):
         raise ValueError(f'Backslashes are not allowed in skill asset paths: {source}')
-    return tuple(f'skills/{name}' for name in sorted(files))
+    return tuple(sorted(files))
+
+
+def skill_contents(root: Path, package: Path, *, pin: str | None = None,
+                   config_text: str | None = None) -> dict[str, bytes]:
+    """Resolve one package's inventory, including whole-folder profile overrides."""
+    config_path = package / 'skills.json'
+    config = json.loads(regular_file(package, 'skills.json').read_bytes() if config_text is None else config_text)
+    if not isinstance(config, dict) or config.keys() != {'profile', 'exclude'}:
+        raise ValueError(f'{config_path}: expected profile and exclude fields')
+    profile, exclude = config['profile'], config['exclude']
+    if not isinstance(profile, str) or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', profile) or profile in ('shared', 'skills'):
+        raise ValueError(f'{config_path}: invalid MCP skill profile: {profile!r}')
+    if not isinstance(exclude, list) or not all(isinstance(name, str) for name in exclude):
+        raise ValueError(f'{config_path}: exclude must be a list of shared skill names')
+    checkout = safe_path(root, CANONICAL)
+    merged = {}
+    for relative in (SHARED, f'mcp/{profile}'):
+        source = safe_path(checkout, relative)
+        if not source.is_dir():
+            if relative == SHARED:
+                raise ValueError(f'Missing canonical shared skills at {source}; update the skills pin.')
+            raise ValueError(f'{config_path}: unknown MCP skill profile: {profile}')
+        files = _source_assets(source)
+        if pin is not None:
+            _verify_pinned_assets(checkout, pin, relative, files)
+        slugs = {name.split('/', 1)[0] for name in files}
+        if relative == SHARED:
+            if unknown := set(exclude) - slugs:
+                raise ValueError(f'{config_path}: unknown shared skill in exclude: {min(unknown)!r}')
+            files = [name for name in files if name.split('/', 1)[0] not in exclude]
+        else:
+            merged = {name: data for name, data in merged.items() if name.split('/', 1)[0] not in slugs}
+        merged.update((name, regular_file(source, name).read_bytes()) for name in files)
+    return {f'skills/{name}': merged[name] for name in sorted(merged)}
 
 
 def _unexpected_entries(root: Path, files: set[Path]) -> list[Path]:
@@ -88,14 +123,9 @@ def _unexpected_entries(root: Path, files: set[Path]) -> list[Path]:
             relative = path.relative_to(root)
             if relative in directories:
                 pending.append(path)
-            elif relative not in files:
+            elif relative not in files or path.is_dir():
                 extras.append(path)
     return sorted(extras)
-
-
-def skill_contents(root: Path, files: tuple[str, ...]) -> dict[str, bytes]:
-    source = safe_path(root, f'{CANONICAL}/{SKILL_SOURCE}')
-    return {name: regular_file(source, name.removeprefix('skills/')).read_bytes() for name in files}
 
 
 def skill_drift(package: Path, contents: dict[str, bytes]) -> tuple[dict[Path, bytes], list[Path]]:
@@ -105,6 +135,10 @@ def skill_drift(package: Path, contents: dict[str, bytes]) -> tuple[dict[Path, b
     updates = {}
     for name, content in contents.items():
         target = safe_path(package, name)
+        if target in extras:
+            # The sync planner must prove the old directory is safe to retire before writing this file.
+            updates[target] = content
+            continue
         if target.exists() and not target.is_file():
             raise ValueError(f'Expected regular destination file: {target}')
         if not target.is_file() or target.read_bytes() != content:
@@ -113,7 +147,7 @@ def skill_drift(package: Path, contents: dict[str, bytes]) -> tuple[dict[Path, b
 
 
 def synchronize(root: Path = ROOT, check: bool = False, providers=PROVIDERS, *,
-                pin: str | None = None, previous: dict[str, bytes] | None = None,
+                pin: str | None = None, previous: dict[str, dict[str, bytes]] | None = None,
                 previous_pin: str | None = None) -> list[str]:
     """Compare or copy skills. Verify against Git only when the CLI supplies a pin."""
     root = Path(root).absolute()
@@ -125,20 +159,30 @@ def synchronize(root: Path = ROOT, check: bool = False, providers=PROVIDERS, *,
         if pin is not None and previous_pin is not None:
             _git(checkout, *DETACH, pin)
             _verify_checkout(checkout, pin)
-        files = skill_files(root)
-        if pin is not None:
-            _verify_pinned_assets(checkout, pin, files)
-        contents = skill_contents(root, files)
-        retired = (previous or {}).keys() - contents.keys()
-
         for provider in providers:
             package = safe_path(root, f'plugins/{provider}')
+            contents = skill_contents(root, package, pin=pin)
+            old = (previous or {}).get(provider, {})
+            retired = old.keys() - contents.keys()
             changes, unexpected = skill_drift(package, contents)
             updates.update(changes)
             for path in unexpected:
                 name = path.relative_to(package).as_posix()
-                if previous is not None and name in retired and path.is_file() and path.read_bytes() == previous[name]:
+                if name in retired and path.is_file() and path.read_bytes() == old[name]:
                     removals.append(path)
+                elif path.is_dir() and any(asset.startswith(name + '/') for asset in retired):
+                    entries = list(path.rglob('*'))
+                    descendants = [entry for entry in entries if entry.is_file()]
+                    if (descendants and all(not entry.is_symlink() and (entry.is_dir() or entry.is_file())
+                                            for entry in entries)
+                            and all((asset := entry.relative_to(package).as_posix()) in retired
+                                    and entry.read_bytes() == old[asset] for entry in descendants)
+                            and all(any(entry in file.parents for file in descendants)
+                                    for entry in entries if entry.is_dir())):
+                        removals.extend(sorted(entries, reverse=True))
+                        removals.append(path)
+                    else:
+                        extras.append(path)
                 else:
                     extras.append(path)
         if not check and extras:
@@ -158,11 +202,11 @@ def synchronize(root: Path = ROOT, check: bool = False, providers=PROVIDERS, *,
 
     if not check:
         for path in removals:
-            path.unlink()
+            path.rmdir() if path.is_dir() else path.unlink()
         for path, content in updates.items():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)
-    return [path.relative_to(root).as_posix() for path in (*updates, *removals, *extras)]
+    return [path.relative_to(root).as_posix() for path in dict.fromkeys((*updates, *removals, *extras))]
 
 
 def check(root: Path = ROOT, providers=PROVIDERS) -> list[str]:
@@ -197,15 +241,15 @@ def _verify_checkout(checkout: Path, expected: str) -> None:
                          'Review the checkout and index; refusing to reset it.')
 
 
-def _verify_pinned_assets(checkout: Path, pin: str, files: tuple[str, ...]) -> None:
-    paths = [f"{SKILL_SOURCE}/{name.removeprefix('skills/')}" for name in files]
+def _verify_pinned_assets(checkout: Path, pin: str, source: str, files: tuple[str, ...]) -> None:
+    paths = [f'{source}/{name}' for name in files]
     entries = {}
-    for line in _git(checkout, 'ls-tree', '-rz', '--full-tree', pin, '--', SKILL_SOURCE).split('\0'):
+    for line in _git(checkout, 'ls-tree', '-rz', '--full-tree', pin, '--', source).split('\0'):
         if not line:
             continue
         metadata, path = line.split('\t', 1)
         mode, kind, oid = metadata.split()
-        parts = Path(path).relative_to(SKILL_SOURCE).parts
+        parts = Path(path).relative_to(source).parts
         if any(part.startswith('.') for part in parts) or len(parts) < 2:
             continue
         if kind == 'blob' and mode in ('100644', '100755'):
@@ -218,6 +262,8 @@ def _verify_pinned_assets(checkout: Path, pin: str, files: tuple[str, ...]) -> N
     if missing := entries.keys() - set(paths):
         raise ValueError(f'{checkout}: missing asset from pinned commit {pin}: {min(missing)}.')
     if not paths:
+        if _git(checkout, 'cat-file', '-t', f'{pin}:{source}') != 'tree':
+            raise ValueError(f'{checkout}: {source} is not a directory in pinned commit {pin}.')
         return
     # Hash raw bytes without applying Git's clean filters. These are the bytes parity reads.
     hashes = _git(checkout, 'hash-object', '--no-filters', '--', *paths).splitlines()
@@ -226,7 +272,7 @@ def _verify_pinned_assets(checkout: Path, pin: str, files: tuple[str, ...]) -> N
             raise ValueError(f'{checkout}: {path} differs from pinned commit {pin}.')
 
 
-def _prepare_checkout(root: Path, ref: str | None, *, check_only: bool) -> tuple[str, str, dict[str, bytes]]:
+def _prepare_checkout(root: Path, ref: str | None, *, check_only: bool) -> tuple[str, str, dict[str, dict[str, bytes]]]:
     checkout = safe_path(root, CANONICAL)
     pin = _gitlink(root)
     if not safe_path(checkout, '.git').exists():
@@ -238,10 +284,26 @@ def _prepare_checkout(root: Path, ref: str | None, *, check_only: bool) -> tuple
     _verify_checkout(safe_path(root, CANONICAL), pin)
     commit = pin
     previous = {}
+    if not check_only:
+        legacy = safe_path(checkout, LEGACY)
+        if ref is not None and not safe_path(checkout, SHARED).exists() and legacy.is_dir():
+            # Only the previous pin can use the flat layout during the migration.
+            files = _source_assets(legacy)
+            _verify_pinned_assets(checkout, pin, LEGACY, files)
+            contents = {f'skills/{name}': regular_file(legacy, name).read_bytes() for name in files}
+            previous = dict.fromkeys(PROVIDERS, contents)
+        elif safe_path(checkout, SHARED).is_dir():
+            for provider in PROVIDERS:
+                path = f'plugins/{provider}/skills.json'
+                entry = _git(root, 'ls-tree', 'HEAD', '--', path)
+                if not entry:
+                    # A new plugin has no committed selection to retire in a profiled tree.
+                    continue
+                if not entry.startswith(('100644 blob ', '100755 blob ')):
+                    raise ValueError(f'Expected regular config file in HEAD: {path}')
+                previous[provider] = skill_contents(root, safe_path(root, f'plugins/{provider}'), pin=pin,
+                                                    config_text=_git(root, 'show', f'HEAD:{path}'))
     if ref is not None:
-        files = skill_files(root)
-        _verify_pinned_assets(checkout, pin, files)
-        previous = skill_contents(root, files)
         if not OID.fullmatch(ref):
             ref = f'refs/heads/{ref}'
             _git(checkout, 'check-ref-format', ref)

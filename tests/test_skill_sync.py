@@ -2,6 +2,7 @@
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
+import json
 import subprocess
 import tempfile
 import unittest
@@ -19,6 +20,34 @@ FILES = ('onboarding/SKILL.md', 'onboarding/LICENSE', 'mobile-tasks/SKILL.md',
 
 
 class SkillSyncTests(unittest.TestCase):
+    def test_profile_overrides_entire_skill_and_exclude_only_applies_to_shared(self):
+        (self.root / 'plugins/openai/skills.json').write_text(json.dumps({
+            'profile': 'openai', 'exclude': ['onboarding', 'mobile-tasks'],
+        }))
+        profile_skill = self.vendor / 'mcp/openai/onboarding'
+        profile_skill.mkdir()
+        (profile_skill / 'SKILL.md').write_bytes(b'OpenAI only\r\n')
+        sync.synchronize(self.root)
+        self.assertEqual(self.target('openai').read_bytes(), b'OpenAI only\r\n')
+        self.assertFalse(self.target('openai', 'onboarding/LICENSE').exists())
+        self.assertFalse(self.target('openai', 'mobile-tasks/SKILL.md').exists())
+        self.assertEqual(self.target('claude').read_bytes(), b'onboarding/SKILL.md\r\n')
+        self.assertEqual(sync.check(self.root), [])
+        self.target('openai').write_bytes(self.target('claude').read_bytes())
+        self.assertEqual(sync.check(self.root), ['plugins/openai/skills/onboarding/SKILL.md'])
+
+    def test_bad_profile_or_exclude_blocks_all_provider_writes(self):
+        path = self.root / 'plugins/test-plugin/skills.json'
+        for config, diagnostic in (
+                ({'profile': 'unknown', 'exclude': []}, 'unknown MCP skill profile'),
+                ({'profile': 'test-plugin', 'exclude': ['profile-only']}, 'unknown shared skill'),
+                ({'profile': '../shared', 'exclude': []}, 'invalid MCP skill profile')):
+            with self.subTest(config=config):
+                path.write_text(json.dumps(config))
+                with self.assertRaisesRegex(ValueError, diagnostic):
+                    sync.synchronize(self.root)
+                self.assertEqual(self.target().read_bytes(), b'old')
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -41,9 +70,16 @@ class SkillSyncTests(unittest.TestCase):
         self.vendor.mkdir(parents=True, exist_ok=True)
         (self.vendor / '.git').touch()
         for name in FILES:
-            source = self.vendor / 'mcp/skills' / name
+            source = self.vendor / sync.SHARED / name
             source.parent.mkdir(parents=True, exist_ok=True)
             source.write_bytes(f'{name}\r\n'.encode())
+        for provider in PROVIDERS:
+            profile = self.vendor / 'mcp' / provider
+            profile.mkdir(exist_ok=True)
+            (profile / 'README.md').write_text('Not a skill')
+            package = self.root / 'plugins' / provider
+            package.mkdir(parents=True, exist_ok=True)
+            (package / 'skills.json').write_text(json.dumps({'profile': provider, 'exclude': []}))
 
     def target(self, provider='claude', name='onboarding/SKILL.md'):
         return self.root / 'plugins' / provider / 'skills' / name
@@ -56,6 +92,11 @@ class SkillSyncTests(unittest.TestCase):
         self.calls.append((cwd, args))
         if cwd == self.root and args == ('ls-files', '--stage', '--', VENDOR):
             value = f'160000 {self.pin} 0\t{VENDOR}\n' if self.pin else ''
+        elif cwd == self.root and args[:3] == ('ls-tree', 'HEAD', '--'):
+            value = f'100644 blob {PIN}\t{args[-1]}\n'
+        elif cwd == self.root and args[0] == 'show':
+            provider = args[1].split('/')[1]
+            value = json.dumps({'profile': provider, 'exclude': []})
         elif cwd == self.root and args == ('submodule', 'update', '--init', '--', VENDOR):
             self.seed_checkout()
             value = ''
@@ -64,9 +105,11 @@ class SkillSyncTests(unittest.TestCase):
                 value = f'{self.git_root}\n'
             elif args == ('rev-parse', '--verify', 'HEAD^{commit}'):
                 value = f'{self.head}\n'
-            elif (args[:3] == ('ls-tree', '-rz', '--full-tree') and args[3] in (self.pin, self.fetched)
-                  and args[4:] == ('--', 'mcp/skills')):
-                value = ''.join(f'100644 blob {PIN}\tmcp/skills/{path}\0' for path in self.pinned_files)
+            elif args[:3] == ('ls-tree', '-rz', '--full-tree') and args[3] in (self.pin, self.fetched):
+                value = (''.join(f'100644 blob {PIN}\t{sync.SHARED}/{path}\0' for path in self.pinned_files)
+                         if args[-1] == sync.SHARED else '')
+            elif args[:2] == ('cat-file', '-t'):
+                value = 'tree'
             elif args[:3] == ('hash-object', '--no-filters', '--'):
                 value = '\n'.join(NEXT if not self.overlay_matches_pin and path.endswith('onboarding/SKILL.md')
                                   else PIN for path in args[3:])
@@ -81,13 +124,13 @@ class SkillSyncTests(unittest.TestCase):
             elif args == ('checkout', '--detach', '--no-overwrite-ignore', '--no-recurse-submodules', self.fetched):
                 self.head = self.checkout_head
                 if self.retired_file:
-                    (self.vendor / sync.SKILL_SOURCE / self.retired_file).unlink()
+                    (self.vendor / sync.SHARED / self.retired_file).unlink()
                     self.pinned_files.remove(self.retired_file)
                 value = ''
             elif args == ('checkout', '--detach', '--no-overwrite-ignore', '--no-recurse-submodules', self.pin):
                 self.head = self.pin
                 if self.retired_file:
-                    (self.vendor / sync.SKILL_SOURCE / self.retired_file).write_bytes(
+                    (self.vendor / sync.SHARED / self.retired_file).write_bytes(
                         f'{self.retired_file}\r\n'.encode())
                     self.pinned_files.add(self.retired_file)
                 value = ''
@@ -130,7 +173,7 @@ class SkillSyncTests(unittest.TestCase):
                      'secure-credentials/references/guide.md': b'public reference',
                      'mobile-tasks/references/rotate-credentials-guide.md': b'another reference'}
         for name, data in additions.items():
-            path = self.vendor / 'mcp/skills' / name
+            path = self.vendor / sync.SHARED / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
         self.pinned_files.update(additions)
@@ -146,12 +189,12 @@ class SkillSyncTests(unittest.TestCase):
         for name, component in (('onboarding/references/credentials/account.json', 'credentials'),
                                 ('onboarding/references/credentials.json', 'credentials.json')):
             with self.subTest(path=name):
-                path = self.vendor / sync.SKILL_SOURCE / name
+                path = self.vendor / sync.SHARED / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b'dummy fixture')
                 try:
                     with self.assertRaisesRegex(ValueError, 'Private skill path'):
-                        sync.skill_files(self.root)
+                        sync.skill_contents(self.root, self.root / 'plugins/claude')
                     with self.assertRaisesRegex(ValueError, 'Private skill path') as error:
                         sync.synchronize(self.root)
                     self.assertIn(component, str(error.exception))
@@ -166,13 +209,14 @@ class SkillSyncTests(unittest.TestCase):
     def test_dotfiles_are_ignored_by_inventory_sync_and_check(self):
         names = ('onboarding/.env.local', 'onboarding/.cache/nested.md', '.hidden/SKILL.md')
         for name in names:
-            path = self.vendor / sync.SKILL_SOURCE / name
+            path = self.vendor / sync.SHARED / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b'ignored')
         self.pinned_files.update(names)
         result, output = self.run_sync()
         self.assertEqual(result, 0, output)
-        self.assertCountEqual(sync.skill_files(self.root), [f'skills/{name}' for name in FILES])
+        self.assertCountEqual(sync.skill_contents(self.root, self.root / 'plugins/claude'),
+                              [f'skills/{name}' for name in FILES])
         for name in names:
             path = self.target(name=name)
             self.assertFalse(path.exists())
@@ -256,12 +300,17 @@ class SkillSyncTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout.strip()
 
-    def seed_git_ref(self, name, data):
+    def seed_git_ref(self, name, data, *, legacy=False):
+        sync.synchronize(self.root)
         (self.vendor / '.git').unlink()
         origin = self.root / 'origin'
         origin.mkdir()
         (self.vendor / 'mcp').rename(origin / 'mcp')
         self.vendor.rmdir()
+        if legacy:
+            (origin / sync.SHARED).rename(origin / sync.LEGACY)
+            for provider in PROVIDERS:
+                (origin / 'mcp' / provider / 'README.md').unlink()
 
         self.git(origin, 'init', '-q', '-b', 'reviewed')
         self.git(origin, 'add', '--', 'mcp')
@@ -272,12 +321,75 @@ class SkillSyncTests(unittest.TestCase):
         self.git(self.root, 'init', '-q')
         self.git(self.root, '-c', 'protocol.file.allow=always', 'submodule', 'add',
                  '--', str(origin), VENDOR)
-        sync.synchronize(self.root)
-
-        (origin / sync.SKILL_SOURCE / name).write_bytes(data)
-        self.git(origin, 'add', '--', 'mcp')
+        if not legacy:
+            self.git(self.root, 'add', '--', *(f'plugins/{provider}/skills.json' for provider in PROVIDERS))
+        self.git(self.root, *commit_args, 'Pin initial skills')
+        if legacy:
+            (origin / sync.LEGACY).rename(origin / sync.SHARED)
+            for provider in PROVIDERS:
+                (origin / 'mcp' / provider / 'README.md').write_text('Not a skill')
+        (origin / sync.SHARED / name).write_bytes(data)
+        self.git(origin, 'add', '-A', '--', 'mcp')
         self.git(origin, *commit_args, 'Candidate skill asset')
         return pin, self.git(origin, 'rev-parse', 'HEAD')
+
+    def test_ref_retires_excluded_skill_using_committed_config(self):
+        _, candidate = self.seed_git_ref('onboarding/SKILL.md', b'New onboarding')
+        self.assert_committed_exclusion('--ref', 'reviewed', expected_head=candidate)
+
+    def test_plain_sync_retires_excluded_skill_using_committed_config(self):
+        pin, _ = self.seed_git_ref('onboarding/SKILL.md', b'Unselected onboarding')
+        self.assert_committed_exclusion(expected_head=pin)
+
+    def assert_committed_exclusion(self, *args, expected_head):
+        config = self.root / 'plugins/openai/skills.json'
+        config.write_text(json.dumps({'profile': 'openai', 'exclude': ['mobile-tasks']}))
+        with (mock.patch.object(sync, 'ROOT', self.root),
+              redirect_stdout(StringIO()), redirect_stderr(StringIO()) as stderr):
+            self.assertEqual(sync.main(args), 0, stderr.getvalue())
+            self.assertFalse((self.root / 'plugins/openai/skills/mobile-tasks').exists())
+            self.assertTrue(self.target('claude', 'mobile-tasks/SKILL.md').exists())
+            if args:
+                self.git(self.root, 'add', '--', VENDOR)
+            self.assertEqual(sync.main(['--check']), 0, stderr.getvalue())
+        self.assertEqual(self.git(self.vendor, 'rev-parse', 'HEAD'), expected_head)
+
+    def test_override_replaces_directory_with_file_only_if_old_assets_are_unmodified(self):
+        pin, _ = self.seed_git_ref('onboarding/SKILL.md', b'Unused shared change')
+        origin = self.root / 'origin'
+        override = origin / 'mcp/openai/mobile-tasks'
+        override.mkdir()
+        (override / 'SKILL.md').write_bytes(b'Profile skill')
+        (override / 'references').write_bytes(b'One replacement reference file')
+        self.git(origin, 'add', '--', 'mcp/openai')
+        self.git(origin, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test',
+                 '-c', 'commit.gpgSign=false', 'commit', '-qm', 'Override shared mobile tasks')
+        candidate = self.git(origin, 'rev-parse', 'HEAD')
+        old = self.target('openai', 'mobile-tasks/references/tasks.md')
+        original = old.read_bytes()
+        old.write_bytes(b'Local edit')
+        with (mock.patch.object(sync, 'ROOT', self.root),
+              redirect_stdout(StringIO()), redirect_stderr(StringIO()) as stderr):
+            self.assertEqual(sync.main(['--ref', 'reviewed']), 1, stderr.getvalue())
+            self.assertEqual(self.git(self.vendor, 'rev-parse', 'HEAD'), pin)
+            self.assertEqual(old.read_bytes(), b'Local edit')
+            old.write_bytes(original)
+            self.assertEqual(sync.main(['--ref', 'reviewed']), 0, stderr.getvalue())
+            self.assertEqual(old.parent.read_bytes(), b'One replacement reference file')
+            self.assertEqual(self.git(self.vendor, 'rev-parse', 'HEAD'), candidate)
+
+    def test_ref_can_migrate_old_pin_and_retire_an_entire_excluded_skill(self):
+        _, candidate = self.seed_git_ref('onboarding/SKILL.md', b'New layout', legacy=True)
+        config = self.root / 'plugins/openai/skills.json'
+        config.write_text(json.dumps({'profile': 'openai', 'exclude': ['mobile-tasks']}))
+        with (mock.patch.object(sync, 'ROOT', self.root),
+              redirect_stdout(StringIO()), redirect_stderr(StringIO()) as stderr):
+            self.assertEqual(sync.main(['--ref', 'reviewed']), 0, stderr.getvalue())
+            self.assertFalse((self.root / 'plugins/openai/skills/mobile-tasks').exists())
+            self.assertTrue(self.target('claude', 'mobile-tasks/SKILL.md').exists())
+            self.git(self.root, 'add', '--', VENDOR)
+            self.assertEqual(sync.main(['--check']), 0, stderr.getvalue())
+        self.assertEqual(self.git(self.vendor, 'rev-parse', 'HEAD'), candidate)
 
     def test_check_still_passes_after_ref_is_rejected_by_source_validation(self):
         pin, _ = self.seed_git_ref('onboarding/credentials.json', b'{}')
@@ -311,7 +423,7 @@ class SkillSyncTests(unittest.TestCase):
         sync.synchronize(self.root)
         normal_git = self.fake_git
         for interrupted_command in ((*sync.DETACH, NEXT),
-                                    ('ls-tree', '-rz', '--full-tree', NEXT, '--', sync.SKILL_SOURCE)):
+                                    ('ls-tree', '-rz', '--full-tree', NEXT, '--', sync.SHARED)):
             with self.subTest(command=interrupted_command[0]):
                 self.head = self.pin
                 interrupt = KeyboardInterrupt()
@@ -360,7 +472,7 @@ class SkillSyncTests(unittest.TestCase):
         self.assertEqual(self.target().read_bytes(), b'old')
 
     def test_missing_source_and_late_invalid_destinations_never_partially_copy(self):
-        source = self.vendor / 'mcp/skills/mobile-tasks/SKILL.md'
+        source = self.vendor / sync.SHARED / 'mobile-tasks/SKILL.md'
         source.unlink()
         with self.assertRaises((ValueError, OSError)):
             sync.synchronize(self.root)
@@ -381,7 +493,7 @@ class SkillSyncTests(unittest.TestCase):
         self.assertEqual(self.target().read_bytes(), b'old')
 
     def test_symlink_canonical_root_or_file_is_rejected(self):
-        source = self.vendor / 'mcp/skills/onboarding/SKILL.md'
+        source = self.vendor / sync.SHARED / 'onboarding/SKILL.md'
         source.unlink()
         source.symlink_to(self.target())
         with self.assertRaisesRegex(ValueError, 'symlink'):
@@ -463,7 +575,7 @@ class SkillSyncTests(unittest.TestCase):
         self.pin = git('rev-parse', 'HEAD')
         (self.vendor / '.git/info/exclude').write_text('/mcp/\n')
         self.assertEqual(git('status', '--porcelain', '--untracked-files=all'), '')
-        self.assertEqual(git('ls-tree', '-r', self.pin, '--', 'mcp/skills'), '')
+        self.assertEqual(git('ls-tree', '-r', self.pin, '--', sync.SHARED), '')
         sync.synchronize(self.root)
         snapshot = self.target().read_bytes()
         fake_parent = self.fake_git
@@ -483,7 +595,7 @@ class SkillSyncTests(unittest.TestCase):
         self.assertIn('not a regular file in pinned commit', output)
 
     def test_sync_refuses_missing_asset_that_is_still_in_the_pin(self):
-        (self.vendor / 'mcp/skills/mobile-tasks/LICENSE').unlink()
+        (self.vendor / sync.SHARED / 'mobile-tasks/LICENSE').unlink()
         result, output = self.run_sync()
         self.assertEqual(result, 1, output)
         self.assertIn('missing asset from pinned commit', output)

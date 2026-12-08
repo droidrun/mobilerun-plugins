@@ -2,6 +2,8 @@
 
 A portable plugin for ChatGPT and Codex with one hosted Mobilerun MCP connection. Start with `onboarding` for setup or `mobile-tasks` for device and app work.
 
+`skills.json` selects the `openai` profile. Profile skill folders replace same-named shared folders; `exclude` only removes shared skills. To refresh after an upstream change, run `python3 scripts/sync_skills.py --ref <full-sha-or-branch>` from the repository root. Do not edit generated skills here.
+
 ## Package highlights
 
 - `plugin.json`: portable identity and OpenAI presentation, onboarding, and draft review cases.

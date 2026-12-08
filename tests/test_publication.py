@@ -72,9 +72,11 @@ class PublicationSafetyTests(unittest.TestCase):
             self.assertNotIn('docs/marketplace-testing/', path.read_text())
 
     def test_upload_archives_exclude_private_material_and_match_sources(self):
+        from package_fixture import package_fixture
+        root = package_fixture(self, build=True)
         for provider in ('claude', 'openai', 'openclaw'):
             with self.subTest(provider=provider):
-                self.check_archive(ROOT / 'plugins' / provider, ROOT / 'zip' / f'mobilerun-{provider}.zip')
+                self.check_archive(root / 'plugins' / provider, root / 'zip' / f'mobilerun-{provider}.zip')
 
     def test_publication_scan_accepts_binary_skill_assets(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -93,6 +95,8 @@ class PublicationSafetyTests(unittest.TestCase):
         expected = {}
         for path in package.rglob('*'):
             relative = path.relative_to(package)
+            if relative.as_posix() == 'skills.json':
+                continue
             if relative.parts[0] == 'skills' and any(part.startswith('.') for part in relative.parts[1:]):
                 continue
             if path.is_file():

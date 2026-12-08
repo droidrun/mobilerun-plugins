@@ -4,6 +4,8 @@ Connect Claude chat to Mobilerun's hosted MCP to work with Android and iOS devic
 
 Start with `onboarding` for connection and first-device setup, or `mobile-tasks` for device/app control and bounded tasks. Tasks and devices can consume execution credits or device minutes.
 
+`skills.json` selects the `claude` profile. Profile skill folders replace same-named shared folders; `exclude` only removes shared skills. To refresh after an upstream change, run `python3 scripts/sync_skills.py --ref <full-sha-or-branch>` from the repository root. Do not edit generated skills here.
+
 ## Install in Claude chat
 
 This is a source bundle, not a published directory listing. To create an upload archive from this plugin folder, run:

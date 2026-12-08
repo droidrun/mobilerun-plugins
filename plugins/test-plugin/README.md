@@ -1,6 +1,8 @@
 # Test Plugin — local MCP connection
 
-**Local testing only.** The bridge and credential setup helper in this directory are excluded from all production provider packages. Test Plugin bundles the same skill set as the hosted packages. Start with `onboarding` for connection and first-device setup, or `mobile-tasks` for device/app control and bounded tasks. Build this ZIP explicitly with `python3 scripts/package_test_plugin.py`; `python3 scripts/package_plugins.py` builds only the four hosted provider packages and does not require Test Plugin.
+**Local testing only.** The bridge and credential setup helper in this directory are excluded from production packages. Start with `onboarding` for setup or `mobile-tasks` for device/app control. Build the local ZIP with `python3 scripts/package_test_plugin.py`.
+
+`skills.json` selects `openai` for the local bridge and both remote test ZIPs. Profile skill folders replace same-named shared folders; `exclude` only removes shared skills. Test ZIPs omit `agents/openai.yaml` so they do not declare a production MCP dependency. Refresh the upstream pin with `python3 scripts/sync_skills.py --ref <full-sha-or-branch>` from the repository root; do not edit the generated skills here.
 
 Test Plugin connects through a local stdio bridge to **`http://localhost:8080/mcp/openai`**. Local setup is supported on POSIX systems, including macOS and Linux, and requires Node.js 20.3 or later (`AbortSignal.any`); Node.js 22 is recommended. It requires a running local Mobilerun MCP server on port 8080. The bridge communicates with a compatible desktop-local Work or Codex process over stdio and with the local server over Streamable HTTP. This does not connect regular cloud ChatGPT chats; no tunnel is provisioned or implied, and no cloud-host configuration fields are required. The host does not need to inject an HTTP API key into the plugin configuration.
 

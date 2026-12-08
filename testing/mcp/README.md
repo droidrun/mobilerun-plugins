@@ -54,7 +54,7 @@ Outputs (Git-ignored):
 
 Both display as **Mobilerun (Test)** and use the `mobilerun-test` ID, distinct from production. The local and remote OpenAI ZIPs share that test ID; install one or the other, not both.
 
-Both bundle the pinned skills from `droidrun/skills`, with onboarding and mobile-tasks as entry points. They contain no client credential or local launcher. Builds are deterministic for the same source/URL. The origin source packages and `zip/test-plugin.zip` local fallback are untouched. Refresh the test ZIPs whenever the temporary hostname changes. Do not ship these account-delegating development artifacts as production connectors.
+Both use the skills selected by `plugins/test-plugin/skills.json` to match their shared OpenAI-profile origin. The ZIPs omit `agents/openai.yaml` declarations and contain no client credential or local launcher. Builds are deterministic for the same source/URL. Refresh the test ZIPs whenever the temporary hostname changes. Do not ship these account-delegating development artifacts as production connectors.
 
 For ChatGPT, this setup was reported working in **Work** mode; regular chat can load skills without exposing bundled MCP tools. No claim of regular-chat support follows from a healthy endpoint. For Claude, load the extracted plugin directory in a compatible plugin host (Claude Code supports `claude --plugin-dir ./extracted-plugin`); validate and test that host separately. Uploading files alone is not evidence of callable tools.
 

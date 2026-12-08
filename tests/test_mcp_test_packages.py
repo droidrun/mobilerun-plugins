@@ -8,7 +8,8 @@ import tempfile
 import unittest
 import zipfile
 
-from scripts.sync_skills import skill_files
+from package_fixture import package_fixture
+from scripts.sync_skills import skill_contents
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'testing/mcp/package_plugins.py'
@@ -21,6 +22,7 @@ class MCPTestPackageTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('mcp_test_package_builder', SCRIPT)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        module.ROOT = package_fixture(self)
         return module
 
     def test_builds_both_provider_formats_and_current_skills(self):
@@ -55,7 +57,7 @@ class MCPTestPackageTests(unittest.TestCase):
                         self.assertEqual(archive.read('assets/logo.svg'),
                                          (ROOT / 'plugins/openai/assets/logo.svg').read_bytes())
                     self.assertCountEqual([name for name in archive.namelist() if name.startswith('skills/')],
-                                          [name for name in skill_files(ROOT)
+                                          [name for name in skill_contents(builder.ROOT, builder.ROOT / 'plugins/test-plugin')
                                            if not Path(name).match('skills/*/agents/openai.yaml')])
                     self.assertIn('skills/mobile-tasks/references/tasks.md', archive.namelist())
                     self.assertFalse(any(n.startswith('scripts/') for n in archive.namelist()))
@@ -76,6 +78,21 @@ class MCPTestPackageTests(unittest.TestCase):
                 with self.subTest(url=url), self.assertRaises(ValueError):
                     builder.build_packages(url, Path(folder))
                 self.assertEqual(output.read_bytes(), b'keep')
+
+    def test_remote_builds_without_excluded_shared_onboarding(self):
+        builder = self.load_builder()
+        source = builder.ROOT / 'plugins/test-plugin'
+        # A synchronized fixture with no onboarding in the test plugin's inventory.
+        (source / 'skills.json').write_text(json.dumps({'profile': 'openai', 'exclude': ['onboarding']}))
+        (source / 'skills/onboarding/SKILL.md').unlink()
+        (source / 'skills/onboarding/LICENSE').unlink()
+        (source / 'skills/onboarding').rmdir()
+        for output in builder.build_packages(URL, builder.ROOT / 'zip'):
+            with self.subTest(output=output), zipfile.ZipFile(output) as archive:
+                self.assertNotIn('skills/onboarding/SKILL.md', archive.namelist())
+                if 'openai' in output.name:
+                    manifest = json.loads(archive.read('plugin.json'))
+                    self.assertNotIn('onboardingSkill', manifest['extensions']['com.openai'])
 
     def test_deterministic_allowlisted_output_and_no_standard_zip_overwrite(self):
         builder = self.load_builder()

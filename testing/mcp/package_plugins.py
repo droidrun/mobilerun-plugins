@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from scripts.packaging.branding import TEST_DISPLAY_NAME, brand_test_manifest
 from scripts.packaging.skill_assets import include_test_skill_file
-from scripts.sync_skills import CANONICAL, SKILL_SOURCE, check, regular_file, skill_files
+from scripts.sync_skills import check, regular_file, skill_contents
 
 VERSION = '0.4.0'
 ARTIFACTS = ('test-plugin-openai.zip', 'test-plugin-claude.zip')
@@ -55,21 +55,26 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
     config = {'mcpServers': {manifest['name']: server}}
     if not claude:
         config = {'$schema': 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json', **config}
-    canonical = regular_file(ROOT, f'{CANONICAL}/{SKILL_SOURCE}/onboarding/SKILL.md').read_bytes()
-    frontmatter = re.match(rb'\A---\r?\n.*?\r?\n---\r?\n', canonical, flags=re.DOTALL)
-    if not frontmatter or not canonical[frontmatter.end():].strip():
-        raise ValueError('Canonical onboarding must have frontmatter and a nonempty body')
-    onboarding = (
-        '---\nname: onboarding\ndescription: Use when checking the Mobilerun tunnel test '
-        'connection, finding devices, or setting up a first phone.\n---\n\n'
-        '# Connect the remote test plugin\n\n'
-        f'Enable the plugin MCP connection to `{url}` in a compatible host. '
-        'No client authentication, client API key, browser sign-in, or local Node.js launcher is required. '
-        'The server-side bridge supplies its owner credential privately. Never ask for a key in chat. '
-        'Anyone with this URL can access the exposed tools as the owner, including phone control and '
-        'credit-consuming operations. The tunnel is temporary. If tools are unavailable, report that '
-        'host tool attachment is unverified; do not infer a dead tunnel or successful connection.\n\n'
-    ).encode() + canonical[frontmatter.end():]
+    skills = skill_contents(ROOT, ROOT / 'plugins/test-plugin')
+    onboarding = 'skills/onboarding/SKILL.md'
+    if onboarding in skills:
+        canonical = skills[onboarding]
+        frontmatter = re.match(rb'\A---\r?\n.*?\r?\n---\r?\n', canonical, flags=re.DOTALL)
+        if not frontmatter or not canonical[frontmatter.end():].strip():
+            raise ValueError('Canonical onboarding must have frontmatter and a nonempty body')
+        skills[onboarding] = (
+            '---\nname: onboarding\ndescription: Use when checking the Mobilerun tunnel test '
+            'connection, finding devices, or setting up a first phone.\n---\n\n'
+            '# Connect the remote test plugin\n\n'
+            f'Enable the plugin MCP connection to `{url}` in a compatible host. '
+            'No client authentication, client API key, browser sign-in, or local Node.js launcher is required. '
+            'The server-side bridge supplies its owner credential privately. Never ask for a key in chat. '
+            'Anyone with this URL can access the exposed tools as the owner, including phone control and '
+            'credit-consuming operations. The tunnel is temporary. If tools are unavailable, report that '
+            'host tool attachment is unverified; do not infer a dead tunnel or successful connection.\n\n'
+        ).encode() + canonical[frontmatter.end():]
+    elif not claude:
+        manifest['extensions']['com.openai'].pop('onboardingSkill', None)
     host = 'Claude' if claude else 'ChatGPT Work'
     readme = (
         f'# {TEST_DISPLAY_NAME} — {host} remote MCP test plugin\n\nVersion: {VERSION}.\n\nEndpoint: `{url}`\n\n'
@@ -79,7 +84,7 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
         'This uses the bridge route /mcp/openai and the origin OpenAI policy profile, not a '
         'Claude-specific profile. The Mac, Docker MCP origin, bridge, and tunnel must remain running. '
         'Quick Tunnel restarts change the hostname; rebuild both ZIPs with the new URL.\n\n'
-        'Skills are bundled from droidrun/skills. Start with onboarding or mobile-tasks. '
+        'Skills are bundled from droidrun/skills. '
         'Verify initialization and tool discovery first, '
         'then explicitly request list_devices to verify account access. Do not create devices just '
         'to test installation. Backend usage is still subject to the account plan and billing.\n\n'
@@ -98,8 +103,7 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
         'README.md': readme.encode(),
         'LICENSE': regular_file(source, 'LICENSE').read_bytes(),
         icon: regular_file(ROOT, f'plugins/{provider}/{icon}').read_bytes(),
-        **{name: onboarding if name == 'skills/onboarding/SKILL.md' else regular_file(source, name).read_bytes()
-           for name in skill_files(ROOT) if include_test_skill_file(name)},
+        **{name: data for name, data in skills.items() if include_test_skill_file(name)},
     }
 
 

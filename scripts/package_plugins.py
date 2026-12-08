@@ -8,7 +8,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.sync_skills import check as check_shared_skills
-from scripts.sync_skills import skill_files
+from scripts.sync_skills import skill_contents
 
 FILES = {
     'claude': ('.claude-plugin/plugin.json', '.mcp.json', 'README.md', 'LICENSE', 'assets/icon.png'),
@@ -38,7 +38,7 @@ def export_provider(provider: str) -> Path:
     package = ROOT / 'plugins' / provider
     destination = ROOT / 'zip' / f'mobilerun-{provider}.zip'
     contents = {}
-    for name in (*FILES[provider], *skill_files(ROOT)):
+    for name in (*FILES[provider], *skill_contents(ROOT, package)):
         path = package / name
         if any(part.is_symlink() for part in (path, *path.parents)
                if part == package or package in part.parents):

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
-from scripts.sync_skills import skill_files
+from package_fixture import package_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / 'plugins/claude'
@@ -75,7 +75,7 @@ class ClaudeBundleTests(unittest.TestCase):
     def assert_declarative_package(self, package):
         self.assertTrue(package.is_dir(), 'Installable plugin folder missing')
         allowed = {'.claude-plugin/plugin.json', '.mcp.json', 'README.md', 'LICENSE',
-                   'assets/icon.png', *skill_files(ROOT)}
+                   'assets/icon.png', 'skills.json'}
         files = set()
         for path in package.rglob('*'):
             relative = path.relative_to(package)
@@ -83,7 +83,8 @@ class ClaudeBundleTests(unittest.TestCase):
                 continue
             self.assertFalse(path.is_symlink(), f'Symlink in bundle: {path}')
             if path.is_file():
-                files.add(relative.as_posix())
+                if relative.parts[0] != 'skills':
+                    files.add(relative.as_posix())
                 self.assertLess(path.stat().st_size, 256 * 1024)
         self.assertEqual(files, allowed)
 
@@ -231,9 +232,11 @@ class OpenAIBundleTests(unittest.TestCase):
         for path in self.plugin.rglob('*'):
             self.assertFalse(path.is_symlink())
             if path.is_file():
-                files.add(path.relative_to(self.plugin).as_posix())
+                relative = path.relative_to(self.plugin)
+                if relative.parts[0] != 'skills':
+                    files.add(relative.as_posix())
         self.assertEqual(files, {'plugin.json', 'mcp.json', 'README.md', 'LICENSE',
-                                 'assets/logo.svg', *skill_files(ROOT)})
+                                 'assets/logo.svg', 'skills.json'})
         self.assertEqual(self.read('LICENSE'), (ROOT / 'LICENSE').read_text())
 
     def test_marketplace_resolves_openai_package(self):
@@ -248,13 +251,14 @@ class OpenAIBundleTests(unittest.TestCase):
 
 class MarketplaceArtifactTests(unittest.TestCase):
     def test_openclaw_archive_matches_bundle(self):
-        package = ROOT / 'plugins/openclaw'
-        target = ROOT / 'zip' / 'mobilerun-openclaw.zip'
+        root = package_fixture(self, build=True)
+        package = root / 'plugins/openclaw'
+        target = root / 'zip' / 'mobilerun-openclaw.zip'
         self.assertTrue(target.is_file(), 'Missing OpenClaw bundle archive')
         with zipfile.ZipFile(target) as archive:
             self.assertIsNone(archive.testzip())
             files = {p.relative_to(package).as_posix(): p.read_bytes()
-                     for p in package.rglob('*') if p.is_file()}
+                     for p in package.rglob('*') if p.is_file() and p.name != 'skills.json'}
             self.assertEqual({entry.filename for entry in archive.infolist()
                               if not entry.is_dir()}, set(files))
             for name, content in files.items():
@@ -279,16 +283,19 @@ class MarketplaceArtifactTests(unittest.TestCase):
         for path in package.rglob('*'):
             self.assertFalse(path.is_symlink())
             if path.is_file():
-                files.add(path.relative_to(package).as_posix())
+                relative = path.relative_to(package)
+                if relative.parts[0] != 'skills':
+                    files.add(relative.as_posix())
         self.assertEqual(files, {'.claude-plugin/plugin.json', '.mcp.json', 'README.md', 'LICENSE',
-                                 *skill_files(ROOT)})
+                                 'skills.json'})
 
     def test_openai_upload_matches_source_and_has_root_mcp(self):
-        package = ROOT / 'plugins/openai'
-        with zipfile.ZipFile(ROOT / 'zip' / 'mobilerun-openai.zip') as archive:
+        root = package_fixture(self, build=True)
+        package = root / 'plugins/openai'
+        with zipfile.ZipFile(root / 'zip' / 'mobilerun-openai.zip') as archive:
             self.assertIsNone(archive.testzip())
             files = {p.relative_to(package).as_posix(): p.read_bytes()
-                     for p in package.rglob('*') if p.is_file()}
+                     for p in package.rglob('*') if p.is_file() and p.name != 'skills.json'}
             self.assertEqual({entry.filename for entry in archive.infolist()
                               if not entry.is_dir()}, set(files))
             for name, content in files.items():

@@ -4,6 +4,8 @@ from pathlib import Path
 import unittest
 import zipfile
 
+from package_fixture import package_fixture
+
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = {
     'claude': ('.mcp.json', 'claude'),
@@ -20,6 +22,9 @@ class ProviderProfileTests(unittest.TestCase):
         for package, (config, profile) in PACKAGES.items():
             with self.subTest(package=package):
                 servers = json.loads((ROOT/'plugins'/package/config).read_text())['mcpServers']
+                skills = json.loads((ROOT/'plugins'/package/'skills.json').read_text())
+                self.assertEqual(skills, {'profile': 'openai' if profile == 'local' else profile or 'full',
+                                          'exclude': []})
                 self.assertEqual(len(servers), 1)
                 server = next(iter(servers.values()))
                 if profile == 'local':
@@ -34,10 +39,11 @@ class ProviderProfileTests(unittest.TestCase):
                     self.assertNotIn('headers', server)
 
     def test_zip_exports_match_provider_connections(self):
+        root = package_fixture(self, build=True)
         for package, (config, profile) in PACKAGES.items():
             with self.subTest(package=package):
                 filename = 'test-plugin.zip' if package == 'test-plugin' else f'mobilerun-{package}.zip'
-                path = ROOT/'zip'/filename
+                path = root/'zip'/filename
                 self.assertTrue(path.is_file(), f'Missing refreshed archive: {filename}')
                 with zipfile.ZipFile(path) as archive:
                     self.assertIsNone(archive.testzip())

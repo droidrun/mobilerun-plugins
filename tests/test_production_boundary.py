@@ -9,26 +9,18 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
-from scripts.sync_skills import skill_files, synchronize
+from package_fixture import package_fixture
+from scripts.sync_skills import skill_contents, synchronize
 
 ROOT = Path(__file__).resolve().parents[1]
 PROVIDERS = ('claude', 'openai', 'cursor', 'openclaw')
-CANONICAL = 'vendor/mobilerun-skills/mcp/skills'
+CANONICAL = 'vendor/mobilerun-skills/mcp/shared'
 NOTICES = ('onboarding/LICENSE', 'mobile-tasks/LICENSE')
 
 
 class ProductionBoundaryTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        (self.root / 'scripts').mkdir()
-        for name in ('package_plugins.py', 'package_test_plugin.py', 'sync_skills.py'):
-            shutil.copy2(ROOT / 'scripts' / name, self.root / 'scripts' / name)
-        shutil.copytree(ROOT / 'scripts/packaging', self.root / 'scripts/packaging')
-        shutil.copytree(ROOT / CANONICAL, self.root / CANONICAL)
-        for provider in PROVIDERS:
-            shutil.copytree(ROOT / 'plugins' / provider, self.root / 'plugins' / provider)
+        self.root = package_fixture(self)
         self.git_log = self.root / 'git-called'
         git = self.root / 'git'
         git.write_text('#!/bin/sh\ntouch git-called\nexit 99\n')
@@ -116,7 +108,6 @@ class ProductionBoundaryTests(unittest.TestCase):
         script = 'testing/mcp/package_plugins.py'
         (self.root / script).parent.mkdir(parents=True)
         shutil.copy2(ROOT / script, self.root / script)
-        shutil.copytree(ROOT / 'plugins/test-plugin', self.root / 'plugins/test-plugin')
         declaration = (b'dependencies:\n  tools:\n    - type: mcp\n      value: mobilerun\n'
                        b'      transport: streamable_http\n      url: https://cloud.mobilerun.ai/api/mcp/openai\n')
         for skill in ('onboarding', 'mobile-tasks'):
@@ -124,8 +115,16 @@ class ProductionBoundaryTests(unittest.TestCase):
             path.parent.mkdir(exist_ok=True)
             path.write_bytes(declaration)
         (self.root / CANONICAL / 'onboarding/agents/notes.md').write_text('Keep this asset.')
+        profile_skill = self.root / 'vendor/mobilerun-skills/mcp/openai/device-fleet'
+        profile_skill.mkdir()
+        (profile_skill / 'SKILL.md').write_bytes(b'OpenAI fleet skill.\r\n')
+        test_config = self.root / 'plugins/test-plugin/skills.json'
+        test_config.write_text(json.dumps({'profile': 'openai', 'exclude': ['account-and-billing']}))
+        shutil.rmtree(self.root / 'plugins/test-plugin/skills/account-and-billing')
+        for plugin in ('openai', 'test-plugin'):
+            (self.root / 'plugins' / plugin / 'skills/device-fleet/LICENSE').unlink()
         synchronize(self.root.resolve())
-        inventory = skill_files(self.root)
+        inventory = skill_contents(self.root, self.root / 'plugins/test-plugin')
         excluded = {name for name in inventory if Path(name).match('skills/*/agents/openai.yaml')}
         for args in (('scripts/package_plugins.py',), ('scripts/package_test_plugin.py',),
                      (script, '--url', 'https://example.test/mcp/openai')):
@@ -137,15 +136,23 @@ class ProductionBoundaryTests(unittest.TestCase):
                 names = [name for name in archive.namelist() if name.startswith('skills/')]
                 self.assertFalse(any(name.endswith('/agents/openai.yaml') for name in names))
                 self.assertCountEqual(names, set(inventory) - excluded)
+                self.assertEqual(archive.read('skills/device-fleet/SKILL.md'), b'OpenAI fleet skill.\r\n')
+                self.assertNotIn('skills/device-fleet/LICENSE', names)
+                self.assertNotIn('skills/account-and-billing/SKILL.md', names)
         for provider in PROVIDERS:
             with self.subTest(provider=provider), ZipFile(self.root / 'zip' / f'mobilerun-{provider}.zip') as archive:
-                self.assertCountEqual([name for name in archive.namelist() if name.startswith('skills/')], inventory)
+                expected = skill_contents(self.root, self.root / 'plugins' / provider)
+                self.assertCountEqual([name for name in archive.namelist() if name.startswith('skills/')], expected)
+                self.assertIn('skills/account-and-billing/SKILL.md', archive.namelist())
+                self.assertEqual(archive.read('skills/device-fleet/SKILL.md'),
+                                 b'OpenAI fleet skill.\r\n' if provider == 'openai'
+                                 else (self.root / CANONICAL / 'device-fleet/SKILL.md').read_bytes())
                 for skill in ('onboarding', 'mobile-tasks'):
                     self.assertEqual(archive.read(f'skills/{skill}/agents/openai.yaml'), declaration)
 
     def test_selected_test_package_is_checked_and_exported_without_git(self):
         package = self.root / 'custom'
-        shutil.copytree(ROOT / 'plugins/test-plugin', package)
+        shutil.copytree(self.root / 'plugins/test-plugin', package)
         output = self.root / 'selected.zip'
         script = 'scripts/package_test_plugin.py'
         args = ('--package', str(package), '--output', str(output))
@@ -169,7 +176,6 @@ class ProductionBoundaryTests(unittest.TestCase):
 
     def test_selected_package_beneath_symlinked_provider_root_is_rejected(self):
         package = self.root / 'plugins' / 'test-plugin'
-        shutil.copytree(ROOT / 'plugins/test-plugin', package)
         providers = (self.root / 'plugins').rename(self.root / 'other')
         (self.root / 'plugins').symlink_to(providers, target_is_directory=True)
         output = self.root / 'selected.zip'
@@ -181,7 +187,7 @@ class ProductionBoundaryTests(unittest.TestCase):
 
     def test_selected_package_checks_lexical_paths_under_a_repo_ancestor_alias(self):
         package = self.root / 'custom'
-        shutil.copytree(ROOT / 'plugins/test-plugin', package)
+        shutil.copytree(self.root / 'plugins/test-plugin', package)
         alias = self.root / 'plugins' / 'alias'
         alias.symlink_to(self.root, target_is_directory=True)
         output = self.root / 'selected.zip'
@@ -206,7 +212,7 @@ class ProductionBoundaryTests(unittest.TestCase):
         output = self.root / 'selected.zip'
         with tempfile.TemporaryDirectory() as directory:
             package = Path(directory) / 'custom'
-            shutil.copytree(ROOT / 'plugins/test-plugin', package)
+            shutil.copytree(self.root / 'plugins/test-plugin', package)
             result = self.run_packager('scripts/package_test_plugin.py', '--package', str(package),
                                        '--output', str(output))
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
@@ -217,7 +223,6 @@ class ProductionBoundaryTests(unittest.TestCase):
         script = 'testing/mcp/package_plugins.py'
         (self.root / script).parent.mkdir(parents=True)
         shutil.copy2(ROOT / script, self.root / script)
-        shutil.copytree(ROOT / 'plugins/test-plugin', self.root / 'plugins/test-plugin')
         url = 'https://example.test/mcp/openai'
         result = self.run_packager(script, '--url', url)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -238,7 +243,6 @@ class ProductionBoundaryTests(unittest.TestCase):
         script = 'testing/mcp/package_plugins.py'
         (self.root / script).parent.mkdir(parents=True)
         shutil.copy2(ROOT / script, self.root / script)
-        shutil.copytree(ROOT / 'plugins/test-plugin', self.root / 'plugins/test-plugin')
         args = ('--url', 'https://example.test/mcp/openai')
         for provider in ('claude', 'test-plugin'):
             with self.subTest(provider=provider):

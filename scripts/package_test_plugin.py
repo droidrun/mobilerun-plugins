@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.packaging.branding import brand_test_manifest
 from scripts.packaging.skill_assets import include_test_skill_file
-from scripts.sync_skills import regular_file, safe_path, skill_contents, skill_drift, skill_files
+from scripts.sync_skills import regular_file, safe_path, skill_contents, skill_drift
 
 DISTRIBUTION_FILES = (
     'plugin.json', 'mcp.json', 'README.md', 'LICENSE',
@@ -21,7 +21,7 @@ DISTRIBUTION_FILES = (
 def package_plugin(package: Path, destination: Path) -> int:
     package = Path(package).absolute()
     destination = Path(destination).absolute()
-    skills = skill_contents(ROOT, skill_files(ROOT))
+    skills = skill_contents(ROOT, ROOT / 'plugins/test-plugin')
     updates, extras = skill_drift(package, skills)
     if updates or extras:
         raise ValueError('Shared skills are out of sync; run python3 scripts/sync_skills.py: '
