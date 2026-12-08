@@ -10,7 +10,6 @@ ROOT = Path(__file__).resolve().parents[1]
 CANONICAL = 'vendor/mobilerun-skills'
 PROVIDERS = ('claude', 'cursor', 'openai', 'openclaw', 'test-plugin')
 SHARED = 'mcp/shared'
-LEGACY = 'mcp/skills'
 INIT = ('submodule', 'update', '--init', '--', CANONICAL)
 DETACH = ('checkout', '--detach', '--no-overwrite-ignore', '--no-recurse-submodules')
 OID = re.compile(r'(?:[0-9a-f]{40}|[0-9a-f]{64})', re.IGNORECASE)
@@ -121,7 +120,7 @@ def _unexpected_entries(root: Path, files: set[Path]) -> list[Path]:
             if path.is_symlink():
                 raise ValueError(f'Refusing symlink path: {path}')
             relative = path.relative_to(root)
-            if relative in directories:
+            if relative in directories and path.is_dir():
                 pending.append(path)
             elif relative not in files or path.is_dir():
                 extras.append(path)
@@ -285,24 +284,16 @@ def _prepare_checkout(root: Path, ref: str | None, *, check_only: bool) -> tuple
     commit = pin
     previous = {}
     if not check_only:
-        legacy = safe_path(checkout, LEGACY)
-        if ref is not None and not safe_path(checkout, SHARED).exists() and legacy.is_dir():
-            # Only the previous pin can use the flat layout during the migration.
-            files = _source_assets(legacy)
-            _verify_pinned_assets(checkout, pin, LEGACY, files)
-            contents = {f'skills/{name}': regular_file(legacy, name).read_bytes() for name in files}
-            previous = dict.fromkeys(PROVIDERS, contents)
-        elif safe_path(checkout, SHARED).is_dir():
-            for provider in PROVIDERS:
-                path = f'plugins/{provider}/skills.json'
-                entry = _git(root, 'ls-tree', 'HEAD', '--', path)
-                if not entry:
-                    # A new plugin has no committed selection to retire in a profiled tree.
-                    continue
-                if not entry.startswith(('100644 blob ', '100755 blob ')):
-                    raise ValueError(f'Expected regular config file in HEAD: {path}')
-                previous[provider] = skill_contents(root, safe_path(root, f'plugins/{provider}'), pin=pin,
-                                                    config_text=_git(root, 'show', f'HEAD:{path}'))
+        for provider in PROVIDERS:
+            path = f'plugins/{provider}/skills.json'
+            entry = _git(root, 'ls-tree', 'HEAD', '--', path)
+            if not entry:
+                # A new plugin has no committed selection to retire.
+                continue
+            if not entry.startswith(('100644 blob ', '100755 blob ')):
+                raise ValueError(f'Expected regular config file in HEAD: {path}')
+            previous[provider] = skill_contents(root, safe_path(root, f'plugins/{provider}'), pin=pin,
+                                                config_text=_git(root, 'show', f'HEAD:{path}'))
     if ref is not None:
         if not OID.fullmatch(ref):
             ref = f'refs/heads/{ref}'

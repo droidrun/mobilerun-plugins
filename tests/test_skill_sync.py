@@ -300,18 +300,13 @@ class SkillSyncTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout.strip()
 
-    def seed_git_ref(self, name, data, *, legacy=False):
+    def seed_git_ref(self, name, data):
         sync.synchronize(self.root)
         (self.vendor / '.git').unlink()
         origin = self.root / 'origin'
         origin.mkdir()
         (self.vendor / 'mcp').rename(origin / 'mcp')
         self.vendor.rmdir()
-        if legacy:
-            (origin / sync.SHARED).rename(origin / sync.LEGACY)
-            for provider in PROVIDERS:
-                (origin / 'mcp' / provider / 'README.md').unlink()
-
         self.git(origin, 'init', '-q', '-b', 'reviewed')
         self.git(origin, 'add', '--', 'mcp')
         commit_args = ('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test',
@@ -321,13 +316,8 @@ class SkillSyncTests(unittest.TestCase):
         self.git(self.root, 'init', '-q')
         self.git(self.root, '-c', 'protocol.file.allow=always', 'submodule', 'add',
                  '--', str(origin), VENDOR)
-        if not legacy:
-            self.git(self.root, 'add', '--', *(f'plugins/{provider}/skills.json' for provider in PROVIDERS))
+        self.git(self.root, 'add', '--', *(f'plugins/{provider}/skills.json' for provider in PROVIDERS))
         self.git(self.root, *commit_args, 'Pin initial skills')
-        if legacy:
-            (origin / sync.LEGACY).rename(origin / sync.SHARED)
-            for provider in PROVIDERS:
-                (origin / 'mcp' / provider / 'README.md').write_text('Not a skill')
         (origin / sync.SHARED / name).write_bytes(data)
         self.git(origin, 'add', '-A', '--', 'mcp')
         self.git(origin, *commit_args, 'Candidate skill asset')
@@ -378,18 +368,17 @@ class SkillSyncTests(unittest.TestCase):
             self.assertEqual(old.parent.read_bytes(), b'One replacement reference file')
             self.assertEqual(self.git(self.vendor, 'rev-parse', 'HEAD'), candidate)
 
-    def test_ref_can_migrate_old_pin_and_retire_an_entire_excluded_skill(self):
-        _, candidate = self.seed_git_ref('onboarding/SKILL.md', b'New layout', legacy=True)
-        config = self.root / 'plugins/openai/skills.json'
-        config.write_text(json.dumps({'profile': 'openai', 'exclude': ['mobile-tasks']}))
-        with (mock.patch.object(sync, 'ROOT', self.root),
-              redirect_stdout(StringIO()), redirect_stderr(StringIO()) as stderr):
-            self.assertEqual(sync.main(['--ref', 'reviewed']), 0, stderr.getvalue())
-            self.assertFalse((self.root / 'plugins/openai/skills/mobile-tasks').exists())
-            self.assertTrue(self.target('claude', 'mobile-tasks/SKILL.md').exists())
-            self.git(self.root, 'add', '--', VENDOR)
-            self.assertEqual(sync.main(['--check']), 0, stderr.getvalue())
-        self.assertEqual(self.git(self.vendor, 'rev-parse', 'HEAD'), candidate)
+    def test_sync_reports_file_blocking_expected_directory_without_writes(self):
+        obstruction = self.target('test-plugin', 'mobile-tasks/references')
+        obstruction.parent.mkdir()
+        obstruction.write_bytes(b'local file')
+
+        status, output = self.run_sync()
+
+        self.assertEqual(status, 1, output)
+        self.assertIn(f'Expected directory: {obstruction}', output)
+        self.assertEqual(obstruction.read_bytes(), b'local file')
+        self.assertEqual(self.target().read_bytes(), b'old')
 
     def test_check_still_passes_after_ref_is_rejected_by_source_validation(self):
         pin, _ = self.seed_git_ref('onboarding/credentials.json', b'{}')

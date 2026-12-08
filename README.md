@@ -59,7 +59,7 @@ python3 scripts/sync_skills.py          # Initialize the submodule if needed and
 python3 scripts/sync_skills.py --check  # Check pin and all five bundles without fetching or writing
 ```
 
-To move the pin, push the canonical changes in the skills repository, then run `python3 scripts/sync_skills.py --ref <full-sha-or-branch>`. Review the reported commit, then stage the new gitlink and generated copies together before running `--check`. The script never stages changes. A flat `mcp/skills/` pin is accepted only as the starting point of `--ref`, not as the candidate or for `--check`.
+To move the pin, push the canonical changes in the skills repository, then run `python3 scripts/sync_skills.py --ref <full-sha-or-branch>`. Review the reported commit, then stage the new gitlink and generated copies together before running `--check`. The script never stages changes.
 
 After changing `exclude`, run sync before committing the config and generated copies together. With or without `--ref`, sync removes retired files only if they match the previous selection from the starting pin and the config at `HEAD`. If validation rejects a candidate, sync restores the prior pinned commit before changing any bundle. If Git blocks the restore, preserve local changes and follow the printed recovery command. ZIP builders use the same inventory and never invoke Git. Test ZIPs omit `agents/openai.yaml` declarations so the test connector is not replaced by a production dependency.
 
@@ -77,7 +77,7 @@ The local adapter and credential setup helper belong only to Test Plugin, not pr
 python3 scripts/package_test_plugin.py
 ```
 
-Use `--package <path>` to build from a different directory inside this checkout. The directory cannot be reached through a symlink inside the repo or a `..` path. Its visible skill files must match the canonical checkout byte for byte.
+Use `--package <path>` to build from a different directory inside this checkout. The directory cannot be reached through a symlink inside the repo or a `..` path. The builder still resolves skills using `plugins/test-plugin/skills.json`; the alternate directory must match that selection byte for byte.
 
 The unit suite builds and checks archives with offline fixtures. To check the suite and validate the live checkout's Claude package format locally:
 
