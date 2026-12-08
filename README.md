@@ -11,7 +11,16 @@ Mobilerun integration packages organized by agent provider. The provider package
 | Mobilerun | Cursor | [Cursor-native package and local installation](plugins/cursor/README.md) |
 | Mobilerun | OpenClaw | [Compatible MCP bundle and publication preflight](plugins/openclaw/README.md) |
 
-All providers include the same skill set. Start with `onboarding` for host connection and first-device setup, or `mobile-tasks` for device/app control and bounded agent tasks. Their MCP server tools perform the operations; tasks and devices can consume credits or minutes. Claude selects `https://cloud.mobilerun.ai/api/mcp/claude`; OpenAI selects `https://cloud.mobilerun.ai/api/mcp/openai`. Cursor and OpenClaw retain `https://cloud.mobilerun.ai/api/mcp` until their dedicated profiles are available. Mobilerun documents [browser OAuth](https://docs.mobilerun.ai/mcp-server#oauth-authentication). Credentials are not bundled.
+All providers include the same skill set. Start with `onboarding` for host connection and first-device setup, or `mobile-tasks` for device/app control and bounded agent tasks. Their MCP server tools perform the operations; tasks and devices can consume credits or minutes.
+
+Packaged MCP endpoints (not live host verification):
+
+- Claude: `https://cloud.mobilerun.ai/api/mcp/claude`
+- OpenAI: `https://cloud.mobilerun.ai/api/mcp/openai`
+- Cursor: `https://cloud.mobilerun.ai/api/mcp/cursor`
+- OpenClaw: `https://cloud.mobilerun.ai/api/mcp`
+
+Mobilerun documents [browser OAuth](https://docs.mobilerun.ai/mcp-server#oauth-authentication). Credentials are not bundled.
 
 ## Test package
 
@@ -52,7 +61,7 @@ python3 scripts/sync_skills.py --check  # Check pin and all five bundles without
 
 To move the pin, run `python3 scripts/sync_skills.py --ref <full-sha-or-branch>`. Review the reported commit, then stage the new gitlink and generated copies together before running `--check`. The script never stages changes, and checks that the starting checkout matches the gitlink and that its bundled skill files match the pinned commit.
 
-When a reference removes an individual file, sync removes its generated copies only if their bytes still match the old pin. Unexpected entries and edited retired files stop the sync before any bundle changes. Sync restores the prior submodule checkout so you can review and clear the reported entries, then rerun the same `--ref` command. If Git blocks the restore, preserve any local changes and run the restore command printed by sync before retrying. ZIP builders need the canonical files for parity checks, but never invoke Git.
+When a reference removes an individual file, sync removes its generated copies only if their bytes still match the old pin. If validation rejects a candidate (for example, because of a private skill path or an edited retired file), sync restores the prior pinned commit before changing any bundle. If Git blocks the restore, preserve any local changes and run the restore command printed by sync before retrying. ZIP builders need the canonical files for parity checks, but never invoke Git.
 
 ### Build and validate the packages
 

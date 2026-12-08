@@ -8,7 +8,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.packaging_branding import brand_test_manifest
+from scripts.packaging.branding import brand_test_manifest
+from scripts.packaging.skill_assets import include_test_skill_file
 from scripts.sync_skills import regular_file, safe_path, skill_contents, skill_drift, skill_files
 
 DISTRIBUTION_FILES = (
@@ -32,7 +33,7 @@ def package_plugin(package: Path, destination: Path) -> int:
         if not data:
             raise ValueError(f'Empty distribution file: {name}')
         contents[name] = data
-    contents.update(skills)
+    contents.update((name, data) for name, data in skills.items() if include_test_skill_file(name))
     manifest = json.loads(contents['plugin.json'])
     logo = brand_test_manifest(manifest)
     manifest['description'] = 'Local MCP via stdio bridge (test)'

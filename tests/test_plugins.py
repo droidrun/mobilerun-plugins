@@ -12,6 +12,12 @@ from scripts.sync_skills import skill_files
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / 'plugins/claude'
+OPENAI_AUTH = {
+    'type': 'oauth',
+    'authorizationUrl': 'https://cloud.mobilerun.ai/api/auth/oauth2/authorize',
+    'tokenUrl': 'https://cloud.mobilerun.ai/api/auth/oauth2/token',
+    'client': {'mode': 'cimd'},
+}
 
 
 class ClaudeBundleTests(unittest.TestCase):
@@ -158,7 +164,8 @@ class OpenAIBundleTests(unittest.TestCase):
             '$schema': 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
             'mcpServers': {'mobilerun': {
                 'type': 'streamable-http',
-                'url': 'https://cloud.mobilerun.ai/api/mcp/openai'}}})
+                'url': 'https://cloud.mobilerun.ai/api/mcp/openai',
+                'extensions': {'com.openai': {'auth': OPENAI_AUTH}}}}})
 
     def test_review_cases_use_supported_profile_tools(self):
         review = json.loads(self.read('plugin.json'))['extensions']['com.openai']['review']

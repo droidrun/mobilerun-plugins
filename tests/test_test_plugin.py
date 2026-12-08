@@ -69,8 +69,8 @@ class TestPluginArchiveTests(unittest.TestCase):
         exporter = self.exporter()
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary) / 'plugin with spaces'
-            expected = {*exporter.DISTRIBUTION_FILES, *exporter.skill_files(ROOT)}
-            for name in expected:
+            inputs = {*exporter.DISTRIBUTION_FILES, *exporter.skill_files(ROOT)}
+            for name in inputs:
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes((PACKAGE / name).read_bytes() if name.startswith('skills/') or name.endswith('.json')
@@ -81,6 +81,7 @@ class TestPluginArchiveTests(unittest.TestCase):
             output = Path(temporary) / 'test-plugin.zip'
             exporter.package_plugin(root, output)
             with zipfile.ZipFile(output) as archive:
+                expected = {name for name in inputs if not Path(name).match('skills/*/agents/openai.yaml')}
                 self.assertIsNone(archive.testzip())
                 self.assertCountEqual(archive.namelist(), expected | {'assets/logo.svg'})
                 self.assertIn('skills/onboarding/SKILL.md', archive.namelist())

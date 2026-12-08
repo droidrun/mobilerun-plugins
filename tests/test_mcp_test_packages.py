@@ -8,6 +8,8 @@ import tempfile
 import unittest
 import zipfile
 
+from scripts.sync_skills import skill_files
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'testing/mcp/package_plugins.py'
 URL = 'https://example.test/mcp/openai'
@@ -52,8 +54,10 @@ class MCPTestPackageTests(unittest.TestCase):
                         self.assertEqual(interface['composerIcon'], './assets/logo.svg')
                         self.assertEqual(archive.read('assets/logo.svg'),
                                          (ROOT / 'plugins/openai/assets/logo.svg').read_bytes())
-                    self.assertIn('skills/onboarding/SKILL.md', archive.namelist())
-                    self.assertIn('skills/mobile-tasks/SKILL.md', archive.namelist())
+                    self.assertCountEqual([name for name in archive.namelist() if name.startswith('skills/')],
+                                          [name for name in skill_files(ROOT)
+                                           if not Path(name).match('skills/*/agents/openai.yaml')])
+                    self.assertIn('skills/mobile-tasks/references/tasks.md', archive.namelist())
                     self.assertFalse(any(n.startswith('scripts/') for n in archive.namelist()))
                     readme = archive.read('README.md').decode()
                     self.assertIn('ChatGPT Work' if not claude else 'Claude', readme)

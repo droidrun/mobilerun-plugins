@@ -10,7 +10,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from scripts.packaging_branding import TEST_DISPLAY_NAME, brand_test_manifest
+from scripts.packaging.branding import TEST_DISPLAY_NAME, brand_test_manifest
+from scripts.packaging.skill_assets import include_test_skill_file
 from scripts.sync_skills import CANONICAL, SKILL_SOURCE, check, regular_file, skill_files
 
 VERSION = '0.4.0'
@@ -98,7 +99,7 @@ def package_contents(provider: str, url: str) -> dict[str, bytes]:
         'LICENSE': regular_file(source, 'LICENSE').read_bytes(),
         icon: regular_file(ROOT, f'plugins/{provider}/{icon}').read_bytes(),
         **{name: onboarding if name == 'skills/onboarding/SKILL.md' else regular_file(source, name).read_bytes()
-           for name in skill_files(ROOT)},
+           for name in skill_files(ROOT) if include_test_skill_file(name)},
     }
 
 

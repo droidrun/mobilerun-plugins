@@ -19,7 +19,16 @@ FILES = {
 HOST = 'https://cloud.mobilerun.ai/api/mcp'
 CONNECTORS = {
     'claude': {'type': 'http', 'url': HOST + '/claude'},
-    'openai': {'type': 'streamable-http', 'url': HOST + '/openai'},
+    'openai': {
+        'type': 'streamable-http',
+        'url': HOST + '/openai',
+        'extensions': {'com.openai': {'auth': {
+            'type': 'oauth',
+            'authorizationUrl': 'https://cloud.mobilerun.ai/api/auth/oauth2/authorize',
+            'tokenUrl': 'https://cloud.mobilerun.ai/api/auth/oauth2/token',
+            'client': {'mode': 'cimd'},
+        }}},
+    },
     'cursor': {'url': HOST + '/cursor'},
     'openclaw': {'transport': 'streamable-http', 'url': HOST},
 }

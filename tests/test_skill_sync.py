@@ -251,6 +251,84 @@ class SkillSyncTests(unittest.TestCase):
         self.assertEqual(status, 0, output)
         self.assertEqual(self.head, NEXT)
 
+    def git(self, cwd, *args):
+        result = subprocess.run(['git', *args], cwd=cwd, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip()
+
+    def seed_git_ref(self, name, data):
+        (self.vendor / '.git').unlink()
+        origin = self.root / 'origin'
+        origin.mkdir()
+        (self.vendor / 'mcp').rename(origin / 'mcp')
+        self.vendor.rmdir()
+
+        self.git(origin, 'init', '-q', '-b', 'reviewed')
+        self.git(origin, 'add', '--', 'mcp')
+        commit_args = ('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test',
+                       '-c', 'commit.gpgSign=false', 'commit', '-qm')
+        self.git(origin, *commit_args, 'Valid skills')
+        pin = self.git(origin, 'rev-parse', 'HEAD')
+        self.git(self.root, 'init', '-q')
+        self.git(self.root, '-c', 'protocol.file.allow=always', 'submodule', 'add',
+                 '--', str(origin), VENDOR)
+        sync.synchronize(self.root)
+
+        (origin / sync.SKILL_SOURCE / name).write_bytes(data)
+        self.git(origin, 'add', '--', 'mcp')
+        self.git(origin, *commit_args, 'Candidate skill asset')
+        return pin, self.git(origin, 'rev-parse', 'HEAD')
+
+    def test_check_still_passes_after_ref_is_rejected_by_source_validation(self):
+        pin, _ = self.seed_git_ref('onboarding/credentials.json', b'{}')
+        with (mock.patch.object(sync, 'ROOT', self.root),
+              redirect_stdout(StringIO()), redirect_stderr(StringIO()) as stderr):
+            self.assertEqual(sync.main(['--check']), 0, stderr.getvalue())
+            self.assertEqual(sync.main(['--ref', 'reviewed']), 1, stderr.getvalue())
+            self.assertIn('Private skill path', stderr.getvalue())
+            self.assertEqual(sync.main(['--check']), 0, stderr.getvalue())
+        self.assertEqual(self.git(self.vendor, 'rev-parse', 'HEAD'), pin)
+
+    def test_check_still_passes_after_post_checkout_hook_fails(self):
+        pin, candidate = self.seed_git_ref('onboarding/SKILL.md', b'Candidate onboarding')
+        hooks = self.root / 'hooks'
+        hooks.mkdir()
+        hook = hooks / 'post-checkout'
+        hook.write_text(f'#!/bin/sh\nif [ "$2" = "{candidate}" ]; then\n'
+                        '  echo "Fixture post-checkout failure" >&2\n  exit 1\nfi\n')
+        hook.chmod(0o755)
+        self.git(self.vendor, 'config', 'core.hooksPath', str(hooks))
+
+        with (mock.patch.object(sync, 'ROOT', self.root),
+              redirect_stdout(StringIO()), redirect_stderr(StringIO()) as stderr):
+            self.assertEqual(sync.main(['--check']), 0, stderr.getvalue())
+            self.assertEqual(sync.main(['--ref', 'reviewed']), 1, stderr.getvalue())
+            self.assertIn('Fixture post-checkout failure', stderr.getvalue())
+            self.assertEqual(sync.main(['--check']), 0, stderr.getvalue())
+        self.assertEqual(self.git(self.vendor, 'rev-parse', 'HEAD'), pin)
+
+    def test_interrupt_restores_pin_and_propagates_during_checkout_or_validation(self):
+        sync.synchronize(self.root)
+        normal_git = self.fake_git
+        for interrupted_command in ((*sync.DETACH, NEXT),
+                                    ('ls-tree', '-rz', '--full-tree', NEXT, '--', sync.SKILL_SOURCE)):
+            with self.subTest(command=interrupted_command[0]):
+                self.head = self.pin
+                interrupt = KeyboardInterrupt()
+
+                def interrupt_git(cmd, **kwargs):
+                    result = normal_git(cmd, **kwargs)
+                    if tuple(cmd[2:]) == interrupted_command:
+                        raise interrupt
+                    return result
+
+                with (mock.patch.object(self, 'fake_git', side_effect=interrupt_git),
+                      self.assertRaises(KeyboardInterrupt) as raised):
+                    self.run_sync('--ref', 'reviewed')
+                self.assertIs(raised.exception, interrupt)
+                status, output = self.run_sync('--check')
+                self.assertEqual(status, 0, output)
+
     def test_explicit_sha_fetches_and_verifies_detached_head(self):
         self.checkout_head = PIN
         result, output = self.run_sync('--ref', PIN)

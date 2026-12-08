@@ -5,14 +5,14 @@ A portable plugin for ChatGPT and Codex with one hosted Mobilerun MCP connection
 ## Package highlights
 
 - `plugin.json`: portable identity and OpenAI presentation, onboarding, and draft review cases.
-- `mcp.json`: one Streamable HTTP server at `https://cloud.mobilerun.ai/api/mcp/openai`.
+- `mcp.json`: one Streamable HTTP server at `https://cloud.mobilerun.ai/api/mcp/openai`, with OpenAI's required OAuth submission settings.
 - `skills/onboarding/SKILL.md`: portable connection recovery and Android and iOS first-device guidance.
 - `skills/mobile-tasks/SKILL.md`: device and app work, direct control, bounded tasks, results, and recovery.
 - `skills/mobile-tasks/references/`: on-demand task, device-control, and feature guidance.
 - `assets/logo.svg`: existing 256×256 Mobilerun logo from `droidrun/mobilerun-mcp/assets/logo.svg`.
 - `LICENSE`: MIT notice included for independent distribution.
 
-The configuration contains no bearer header or bundled credential. The host handles browser OAuth. ChatGPT plugin loading is not verified by repository tests.
+The host handles browser OAuth. The server entry's `extensions["com.openai"].auth` declares the [authorization and token endpoints advertised by Mobilerun](https://cloud.mobilerun.ai/.well-known/oauth-authorization-server/api/auth) and uses Client ID Metadata Documents (`client.mode: "cimd"`). [OpenAI prefers CIMD when the authorization server supports it](https://developers.openai.com/plugins/build/auth#client-registration). The package contains no bearer headers or credentials. ChatGPT plugin loading and sign-in are not verified by repository tests.
 
 ## Test locally in ChatGPT desktop / Codex
 
@@ -37,7 +37,7 @@ ChatGPT/Codex sends requested tool arguments to Mobilerun; authorized responses 
 
 ## ZIP and public submission
 
-From the repository root, create the archive with `cd plugins/openai && zip -r ../../mobilerun-openai.zip .`. Verify it contains `plugin.json` and `mcp.json` at its root, without a wrapping directory (for example, `unzip -l ../../mobilerun-openai.zip`). This README and command are source-package guidance; the submission ZIP should contain the plugin files, not this README or repository-level marketplace files.
+From the repository root, run `python3 scripts/package_plugins.py` and use `zip/mobilerun-openai.zip`. Verify `plugin.json` and `mcp.json` are at its root, without a wrapping directory (`unzip -l zip/mobilerun-openai.zip`). The archive includes this README, the license, logo, and bundled skills; it excludes repository-level marketplace files.
 
 Upload **only this package** through [OpenAI Plugins](https://platform.openai.com/plugins), using **With MCP**. Include MCP in the initial upload; adding MCP to a previously skills-only plugin is not supported. The portal accepts only one connected MCP server per plugin. Do not include repo marketplace files, app references, lifecycle hooks, credentials, or the Claude package in this ZIP.
 

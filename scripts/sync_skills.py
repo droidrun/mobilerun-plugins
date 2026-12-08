@@ -19,10 +19,6 @@ PRIVATE_SKILL_COMPONENT = re.compile(
 )
 
 
-class ExtraSkillEntries(ValueError):
-    """The provider tree has extra entries that sync cannot remove safely."""
-
-
 def safe_path(root: Path, relative: str | Path) -> Path:
     relative = Path(relative)
     if relative.is_absolute() or '..' in relative.parts:
@@ -117,32 +113,50 @@ def skill_drift(package: Path, contents: dict[str, bytes]) -> tuple[dict[Path, b
 
 
 def synchronize(root: Path = ROOT, check: bool = False, providers=PROVIDERS, *,
-                pin: str | None = None, previous: dict[str, bytes] | None = None) -> list[str]:
+                pin: str | None = None, previous: dict[str, bytes] | None = None,
+                previous_pin: str | None = None) -> list[str]:
     """Compare or copy skills. Verify against Git only when the CLI supplies a pin."""
     root = Path(root).absolute()
-    files = skill_files(root)
-    if pin is not None:
-        _verify_pinned_assets(safe_path(root, CANONICAL), pin, files)
-    contents = skill_contents(root, files)
-    retired = (previous or {}).keys() - contents.keys()
-
     extras = []
     removals = []
     updates = {}
-    for provider in providers:
-        package = safe_path(root, f'plugins/{provider}')
-        changes, unexpected = skill_drift(package, contents)
-        updates.update(changes)
-        for path in unexpected:
-            name = path.relative_to(package).as_posix()
-            if previous is not None and name in retired and path.is_file() and path.read_bytes() == previous[name]:
-                removals.append(path)
-            else:
-                extras.append(path)
+    checkout = safe_path(root, CANONICAL)
+    try:
+        if pin is not None and previous_pin is not None:
+            _git(checkout, *DETACH, pin)
+            _verify_checkout(checkout, pin)
+        files = skill_files(root)
+        if pin is not None:
+            _verify_pinned_assets(checkout, pin, files)
+        contents = skill_contents(root, files)
+        retired = (previous or {}).keys() - contents.keys()
+
+        for provider in providers:
+            package = safe_path(root, f'plugins/{provider}')
+            changes, unexpected = skill_drift(package, contents)
+            updates.update(changes)
+            for path in unexpected:
+                name = path.relative_to(package).as_posix()
+                if previous is not None and name in retired and path.is_file() and path.read_bytes() == previous[name]:
+                    removals.append(path)
+                else:
+                    extras.append(path)
+        if not check and extras:
+            raise ValueError('Remove extra provider skill entries explicitly, then rerun sync: '
+                             + ', '.join(map(str, extras)))
+    except BaseException as error:
+        if previous_pin is not None and pin != previous_pin:
+            try:
+                _git(checkout, *DETACH, previous_pin)
+            except (OSError, ValueError) as rollback_error:
+                message = (f'Could not restore the prior checkout: {rollback_error}\n'
+                           f'Before retrying, run: git -C {CANONICAL} {" ".join(DETACH)} {previous_pin}')
+                if isinstance(error, (OSError, ValueError)):
+                    raise ValueError(f'{error}\n{message}') from error
+                raise error from ValueError(message)
+        raise
+
     if not check:
-        if extras:
-            raise ExtraSkillEntries('Remove extra provider skill entries explicitly, then rerun sync: '
-                                    + ', '.join(map(str, extras)))
         for path in removals:
             path.unlink()
         for path, content in updates.items():
@@ -235,8 +249,6 @@ def _prepare_checkout(root: Path, ref: str | None, *, check_only: bool) -> tuple
         commit = _git(checkout, 'rev-parse', '--verify', 'FETCH_HEAD^{commit}')
         if not OID.fullmatch(commit):
             raise ValueError(f'Invalid commit resolved from {ref}: {commit}')
-        _git(checkout, *DETACH, commit)
-        _verify_checkout(checkout, commit)
     return pin, commit, previous
 
 
@@ -248,16 +260,8 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         pin, commit, previous = _prepare_checkout(ROOT, args.ref, check_only=args.check)
-        try:
-            pending = synchronize(ROOT, check=args.check, pin=commit, previous=previous)
-        except ExtraSkillEntries as error:
-            if commit != pin:
-                try:
-                    _git(safe_path(ROOT, CANONICAL), *DETACH, pin)
-                except (OSError, ValueError) as rollback_error:
-                    raise ValueError(f'{error}\nCould not restore the prior checkout: {rollback_error}\n'
-                                     f'Before retrying, run: git -C {CANONICAL} {" ".join(DETACH)} {pin}') from error
-            raise
+        pending = synchronize(ROOT, check=args.check, pin=commit, previous=previous,
+                              previous_pin=pin if args.ref is not None else None)
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
