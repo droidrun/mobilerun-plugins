@@ -2,7 +2,7 @@
 
 Connect Claude chat to Mobilerun's hosted MCP to work with Android and iOS devices and agent tasks. This bundle includes practical guidance for onboarding and mobile tasks; tools, permissions, and task execution come from the MCP server.
 
-Start with `onboarding` for connection and first-device setup, or `mobile-tasks` for device/app control and bounded tasks. Tasks and devices can consume execution credits or device minutes.
+Start with `onboarding` for connection and first-device setup, or `mobile-tasks` for device/app control and bounded tasks.
 
 `skills.json` selects the `claude` profile. Profile skill folders replace same-named shared folders; `exclude` only removes shared skills. To refresh after an upstream change, run `python3 scripts/sync_skills.py --ref <full-sha-or-branch>` from the repository root. Do not edit generated skills here.
 
@@ -23,17 +23,10 @@ Endpoint: `https://cloud.mobilerun.ai/api/mcp/claude`. Follow [Mobilerun's docum
 ## Use it
 
 - “Help me connect Mobilerun.”
-- “What credits are included with my account?”
 - “List my Mobilerun devices.”
 - Once connected: “List the apps installed on my test device.”
 
-The onboarding skill handles setup and recovery, then returns control to MCP guidance. A successful empty device list is a valid connection. Authorization, workspace access, network failures, and billing errors need different remedies.
-
-## Credits and costs
-
-For information about execution credits, see [Mobilerun's credits documentation](https://docs.mobilerun.ai/credits). Check the current balance in your active workspace's account settings. Personal and shared workspaces may have different balances. This plugin cannot grant, transfer, or reset credits.
-
-Tasks and devices may be billable. Onboarding does not buy resources or run a billed task as a connectivity test. Device-minute allowances and task credits are different balances; use the actual error and dashboard to choose a remedy.
+The onboarding skill handles setup and recovery, then returns control to MCP guidance. An empty device list confirms the connection without creating a device or running a task. Use the actual error to distinguish authorization, workspace access, and network failures.
 
 ## Data and authorization
 

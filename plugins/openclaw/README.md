@@ -36,11 +36,11 @@ openclaw plugins inspect mobilerun
 
 Review the source before accepting any install trust prompt. Confirm inspection reports `Format: bundle`, bundle format `claude`, and the Mobilerun MCP capability. Then verify the running Gateway and an actual read-only tool call. Cold inspection alone is not runtime proof.
 
-## Authentication, costs, and data
+## Authentication and data
 
 The hosted MCP requires account authorization. This package contains no token, API key, client secret, or account credentials. Complete authentication using your host's supported connection flow; HTTP bundle detection is not proof that the installed OpenClaw version supports the required OAuth flow. If browser authorization is unavailable, stop and resolve host authentication support rather than disabling authentication or putting credentials into the bundle or chat.
 
-After successful authorization, ask to list existing Mobilerun devices without creating resources or running tasks. An empty list is a valid successful response. Do not create a billed device or task merely to verify setup. Check your active workspace balance in the Mobilerun dashboard; this bundle cannot grant or transfer credits.
+After successful authorization, ask to list existing Mobilerun devices without creating resources or running tasks. An empty list confirms the connection.
 
 Requested tool arguments are sent to Mobilerun, and authorized tool responses may contain account/device metadata or other service data. The package has no local runtime or telemetry. See [privacy](https://cloud.mobilerun.ai/legal/privacy-policy), [terms](https://cloud.mobilerun.ai/legal/terms-of-service), and [support](https://docs.mobilerun.ai/support).
 

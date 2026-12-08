@@ -11,7 +11,7 @@ Mobilerun integration packages organized by agent provider. The provider package
 | Mobilerun | Cursor | [Cursor-native package and local installation](plugins/cursor/README.md) |
 | Mobilerun | OpenClaw | [Compatible MCP bundle and publication preflight](plugins/openclaw/README.md) |
 
-Providers bundle skills selected for their MCP profile. Start with `onboarding` for host connection and first-device setup, or `mobile-tasks` for device/app control and bounded agent tasks. Their MCP server tools perform the operations; tasks and devices can consume credits or minutes.
+Providers bundle skills selected for their MCP profile. Start with `onboarding` for host connection and first-device setup, or `mobile-tasks` for device/app control and bounded agent tasks. Their MCP server tools perform the operations.
 
 Packaged MCP endpoints (not live host verification):
 

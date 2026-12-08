@@ -7,11 +7,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class MarketplaceDisclosureTests(unittest.TestCase):
-    def test_openai_cost_guidance_is_informational_not_checkout_steering(self):
+    def test_openai_readme_and_review_cases_do_not_steer_to_checkout(self):
         readme = (ROOT / "plugins/openai/README.md").read_text()
         self.assertNotIn("https://cloud.mobilerun.ai/billing", readme)
-        self.assertIn("https://docs.mobilerun.ai/credits", readme)
-        self.assertIn("account settings", readme.lower())
 
         manifest = json.loads((ROOT / "plugins/openai/plugin.json").read_text())
         cases = manifest["extensions"]["com.openai"]["review"]["test_cases"]

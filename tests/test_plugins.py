@@ -149,6 +149,25 @@ class OpenAIBundleTests(unittest.TestCase):
             self.assertIn('iOS', text)
         self.assertIn('ios', manifest['keywords'])
 
+    def test_listing_omits_pricing_and_promotions(self):
+        manifest = json.loads(self.read('plugin.json'))
+        extension = manifest['extensions']['com.openai']
+        interface = extension['interface']
+        commercial_terms = re.compile(
+            r'\b(?:prices?|pricing|credits?|minutes?|subscriptions?|plans?|trials?|'
+            r'promo(?:s|tions?|tional)?|discounts?|free)\b', re.IGNORECASE,
+        )
+        for field, text in {
+            'description': manifest['description'],
+            'shortDescription': interface['shortDescription'],
+            'longDescription': interface['longDescription'],
+            'capabilities': ' '.join(interface['capabilities']),
+            'release_notes': extension['publication']['release_notes'],
+            'README.md': self.read('README.md'),
+        }.items():
+            with self.subTest(field=field):
+                self.assertNotRegex(text, commercial_terms)
+
     def test_portable_manifest_and_setup_entry(self):
         manifest = json.loads(self.read('plugin.json'))
         self.assertEqual(manifest['$schema'],

@@ -23,7 +23,7 @@ The repository includes a local marketplace entry pointing to this package. This
 1. Open this repository in a supported ChatGPT desktop/Codex environment and restart/refresh the desktop app's plugin sources.
 2. In the Plugins Directory, select **Mobilerun local plugins** and install **Mobilerun**. Local-marketplace support varies by client and organization policy.
 3. Follow the host's browser OAuth flow and use the packaged onboarding skill for setup and connection recovery.
-4. In a new chat, ask “List my Mobilerun devices.” A returned empty list is a valid connection; no device purchase is required.
+4. In a new chat, ask “List my Mobilerun devices.” An empty list confirms the connection without creating a device or running a task.
 
 For a separate repository marketplace source, the documented CLI route is `codex plugin marketplace add <repository-root>`.
 
@@ -31,9 +31,7 @@ For a separate repository marketplace source, the documented CLI route is `codex
 
 Go to [Plugins](https://chatgpt.com/plugins), select the plus button > **Add custom MCP server**, enter the hosted endpoint, and follow browser OAuth before **Create as a plugin**. This tests the hosted MCP connection; install the full bundle to load the skills too. If the host requires administrator approval, resolve it before using Mobilerun tools.
 
-## Credits, costs, and data
-
-For information about execution credits, see [Mobilerun's credits documentation](https://docs.mobilerun.ai/credits). Check the current balance in your active workspace's account settings. Tasks and devices may consume credits or minutes; connectivity can be checked by listing devices without creating a task or resource.
+## Data and authorization
 
 ChatGPT/Codex sends requested tool arguments to Mobilerun; authorized responses may contain device metadata, screenshots, UI state, and task results. OAuth is handled by the host and service in the browser. The package has no runtime, local storage, or telemetry. Service-side processing and retention still follow [Mobilerun privacy policy](https://cloud.mobilerun.ai/legal/privacy-policy), [terms](https://cloud.mobilerun.ai/legal/terms-of-service), and the host's policies.
 

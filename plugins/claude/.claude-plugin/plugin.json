@@ -8,7 +8,7 @@
   "supportUrl": "https://docs.mobilerun.ai/support",
   "privacyPolicyUrl": "https://cloud.mobilerun.ai/legal/privacy-policy",
   "termsOfServiceUrl": "https://cloud.mobilerun.ai/legal/terms-of-service",
-  "description": "Connect Claude to Mobilerun for Android and iOS device automation, with guidance for sign-in, account setup, and included credits.",
+  "description": "Connect Claude to Mobilerun for Android and iOS device automation, with guidance for sign-in and account setup.",
   "author": {
     "name": "Droidrun",
     "url": "https://mobilerun.ai"

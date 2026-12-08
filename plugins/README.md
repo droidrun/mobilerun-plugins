@@ -9,7 +9,7 @@ Mobilerun gives agents access to Android and iOS devices and automation through 
 - Other targets and publishing boundaries: [provider overview](../docs/providers.md).
 - Server source: [droidrun/mobilerun-mcp](https://github.com/droidrun/mobilerun-mcp).
 
-The server provides tools, resources, permissions, and task execution. Use `onboarding` for connection and first-device setup and `mobile-tasks` for device/app control and bounded agent tasks. Tasks and devices can consume credits or minutes. OpenClaw skill loading is not tested here.
+The server provides tools, resources, permissions, and task execution. Use `onboarding` for connection and first-device setup and `mobile-tasks` for device/app control and bounded agent tasks. OpenClaw skill loading is not tested here.
 
 Each `skills.json` selects a profile from the pinned [droidrun/skills](https://github.com/droidrun/skills) submodule. `exclude` lists shared folder names to omit; folders in `mcp/<profile>/` replace same-named folders in `mcp/shared/` in full. This build config is not included in exported ZIPs. Don't edit generated copies. From the repository root, use `python3 scripts/sync_skills.py --ref <full-sha-or-branch>` to advance the pin, then stage the gitlink and copies together and run `python3 scripts/sync_skills.py --check`.
 
