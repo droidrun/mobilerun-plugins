@@ -1,6 +1,8 @@
 # Test Plugin — local MCP connection
 
-**Local testing only.** The bridge and credential setup helper in this directory are excluded from all production provider packages. Test Plugin includes the same two practical skills as the hosted packages: `onboarding` for connection and first-device setup, and `mobile-tasks` for device/app control and bounded tasks. Build this ZIP explicitly with `python3 scripts/package_test_plugin.py`; `python3 scripts/package_plugins.py` builds only the four hosted provider packages and does not require Test Plugin.
+**Local testing only.** The bridge and credential setup helper in this directory are excluded from production packages. Start with `onboarding` for setup or `mobile-tasks` for device/app control. Build the local ZIP with `python3 scripts/package_test_plugin.py`.
+
+`skills.json` selects `openai` for the local bridge and both remote test ZIPs. Profile skill folders replace same-named shared folders; `exclude` only removes shared skills. Test ZIPs omit `agents/openai.yaml` so they do not declare a production MCP dependency. Refresh the upstream pin with `python3 scripts/sync_skills.py --ref <full-sha-or-branch>` from the repository root; do not edit the generated skills here.
 
 Test Plugin connects through a local stdio bridge to **`http://localhost:8080/mcp/openai`**. Local setup is supported on POSIX systems, including macOS and Linux, and requires Node.js 20.3 or later (`AbortSignal.any`); Node.js 22 is recommended. It requires a running local Mobilerun MCP server on port 8080. The bridge communicates with a compatible desktop-local Work or Codex process over stdio and with the local server over Streamable HTTP. This does not connect regular cloud ChatGPT chats; no tunnel is provisioned or implied, and no cloud-host configuration fields are required. The host does not need to inject an HTTP API key into the plugin configuration.
 
@@ -11,8 +13,8 @@ The bridge is a narrow, stateless JSON-RPC relay: it accepts newline-delimited J
 ## Install or update
 
 1. Start the local MCP server. From this repository root, run `node plugins/test-plugin/scripts/setup-local-auth.mjs` and enter the key at its hidden local terminal prompt. The helper saves it outside the package in `~/.config/mobilerun/local-mcp.json` with private permissions. Do not put the key in the command line or chat.
-2. Disconnect the old cloud-backed Test Plugin connection. Refresh or reinstall **Test Plugin** version **0.3.0** from the local plugins source or the rebuilt ZIP, then restart the host. Do not reuse a saved cloud URL override. The marketplace points to this directory, not the ZIP.
-3. Open a new chat, select Test Plugin, and use `list_devices` to verify access. Do not provision devices or run paid tasks merely to test the connection.
+2. Disconnect the old cloud-backed Test Plugin connection. Install version **0.3.0** as **Test Plugin** from the repo-local marketplace or as **Mobilerun (Test)** from the rebuilt ZIP, then restart the host. Do not reuse a saved cloud URL override. The marketplace points to this directory, not the ZIP.
+3. Open a new chat, select the plugin you installed, and use `list_devices` to verify access. Do not provision devices or run paid tasks merely to test the connection.
 
 Host support for executing the bridge and authenticated access must be verified in the actual host; installing the package alone does not establish a working connection. If the host cannot run this stdio bridge, another compatible local adapter is needed.
 
@@ -25,4 +27,4 @@ python3 scripts/package_test_plugin.py
 python3 -m unittest discover -s tests -v
 ```
 
-The exporter writes `zip/test-plugin.zip` with allowlisted plugin files and no credentials or local server. Local marketplace installation and public-directory publication are separate. This package has not been submitted, approved, or verified in a live authenticated ChatGPT session. Original package files are MIT licensed.
+The exporter writes `zip/test-plugin.zip` with allowlisted plugin files and the production OpenAI logo, but no credentials or local server. The ZIP uses `mobilerun-test`, distinct from production. The remote OpenAI test ZIP shares that ID; install one or the other. Local marketplace installation and public-directory publication are separate. This package has not been submitted, approved, or verified in a live authenticated ChatGPT session. Original package files are MIT licensed.

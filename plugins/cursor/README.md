@@ -2,7 +2,9 @@
 
 Connect Cursor to the [Mobilerun](https://mobilerun.ai) hosted MCP for Android and iOS devices, tasks, apps, and automation. Actual tools depend on the connection's server profile and permissions. This package is not a verified Marketplace listing.
 
-The package includes two practical skills in the standard `skills/<name>/SKILL.md` layout: `onboarding` for connection and first-device setup, and `mobile-tasks` for device/app control and bounded tasks. Tasks and devices can consume credits or minutes.
+The package bundles skills in the standard `skills/<name>/SKILL.md` layout. Start with `onboarding` for connection and first-device setup, or `mobile-tasks` for device/app control and bounded tasks.
+
+`skills.json` selects the `cursor` profile. Profile skill folders replace same-named shared folders; `exclude` only removes shared skills. To refresh after an upstream change, run `python3 scripts/sync_skills.py --ref <full-sha-or-branch>` from the repository root. Do not edit generated skills here.
 
 ## Install locally
 
@@ -30,13 +32,13 @@ The manifest identifies **Mobilerun** as the author and `support@mobilerun.ai` a
 
 > This is an official company submission on behalf of Mobilerun. Please associate the publisher with Mobilerun and use support@mobilerun.ai for publishing and review correspondence. The submitting account belongs to an authorized company representative.
 
-Author and marketplace-owner metadata provide attribution; they do not establish company ownership or shared management of the published listing. Confirm the owner/team and correspondence address in the signed-in form. If it only offers **Individual**, or ownership is unclear, contact `marketplace-publishing@cursor.com` before submitting. Do not assume a paid Teams plan is required for a public company listing.
+Author and marketplace-owner metadata provide attribution; they do not establish company ownership or shared management of the published listing. Confirm the owner/team and correspondence address in the signed-in form. If it only offers **Individual**, or ownership is unclear, contact `marketplace-publishing@cursor.com` before submitting.
 
 Cursor's [April 2026 staff response](https://forum.cursor.com/t/cursor-plugin-submit-as-company-not-individual/156274/3) recommends company author metadata and a submission note, but describes the form at that time. A [September discussion](https://forum.cursor.com/t/cursor-marketplace-submission/170458/1) does not establish the current ownership flow. Neither replaces confirmation in the current form or from publishing support.
 
 ## Provenance and license
 
-Based on the Cursor plugin from droidrun/mobilerun-mcp. See the [Mobilerun MCP documentation](https://docs.mobilerun.ai/mcp-server). The MCP URL and README were updated November 5, 2026 to use the API endpoint and document installation and verification boundaries. Shared onboarding and mobile-tasks skills were added November 6, 2026. The upstream Apache-2.0 license and attribution are retained; this package is not relicensed under the surrounding repository's MIT license.
+Based on the Cursor plugin from droidrun/mobilerun-mcp. See the [Mobilerun MCP documentation](https://docs.mobilerun.ai/mcp-server). The MCP URL and README were updated November 5, 2026 to use the API endpoint and document installation and verification boundaries. Shared onboarding and mobile-tasks skills were added November 6, 2026. The upstream Apache-2.0 package license and attribution are retained. Bundled skills carry their own MIT notices.
 
 Support: <https://docs.mobilerun.ai/support>
 

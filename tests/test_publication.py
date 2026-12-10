@@ -2,6 +2,7 @@
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import unittest
 import zipfile
 from source_files import source_files
@@ -16,7 +17,7 @@ class PublicationSafetyTests(unittest.TestCase):
             '.env', 'plugins/test-plugin/.env', 'plugins/test-plugin/.env.local',
             '.config/mobilerun/local-mcp.json', 'local-mcp.json', 'credentials.json',
         )
-        public = ('plugins/test-plugin/.env.example', 'shared/onboarding-first-device.md')
+        public = ('plugins/test-plugin/.env.example', 'plugins/claude/skills/onboarding/SKILL.md')
         for name in (*ignored, *public):
             with self.subTest(path=name):
                 result = subprocess.run(
@@ -71,24 +72,45 @@ class PublicationSafetyTests(unittest.TestCase):
             self.assertNotIn('docs/marketplace-testing/', path.read_text())
 
     def test_upload_archives_exclude_private_material_and_match_sources(self):
+        from package_fixture import package_fixture
+        root = package_fixture(self, build=True)
         for provider in ('claude', 'openai', 'openclaw'):
             with self.subTest(provider=provider):
-                package = ROOT / 'plugins' / provider
-                expected = {p.relative_to(package).as_posix(): p.read_bytes()
-                            for p in package.rglob('*') if p.is_file()}
-                with zipfile.ZipFile(ROOT / 'zip' / f'mobilerun-{provider}.zip') as archive:
-                    entries = [entry for entry in archive.infolist() if not entry.is_dir()]
-                    self.assertEqual(len(entries), len(expected))
-                    self.assertEqual({entry.filename for entry in entries}, set(expected))
-                    for entry in entries:
-                        data = archive.read(entry.filename)
-                        self.assertTrue(data == expected[entry.filename],
-                                        f'{provider}/{entry.filename}: stale archive')
-                        # PNGs are binary. Latin-1 preserves every byte while
-                        # still exposing ASCII private-content markers to the scan.
-                        encoding = 'latin-1' if entry.filename.endswith('.png') else 'utf-8'
-                        self.check_content(f'{provider}/{entry.filename}',
-                                           data.decode(encoding))
+                self.check_archive(root / 'plugins' / provider, root / 'zip' / f'mobilerun-{provider}.zip')
+
+    def test_publication_scan_accepts_binary_skill_assets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            package = root / 'plugin'
+            name = 'skills/foo/assets/model.bin'
+            asset = package / name
+            asset.parent.mkdir(parents=True)
+            asset.write_bytes(b'\xff\x00\x80asset')
+            archive_path = root / 'plugin.zip'
+            with zipfile.ZipFile(archive_path, 'w') as archive:
+                archive.write(asset, name)
+            self.check_archive(package, archive_path)
+
+    def check_archive(self, package, archive_path):
+        expected = {}
+        for path in package.rglob('*'):
+            relative = path.relative_to(package)
+            if relative.as_posix() == 'skills.json':
+                continue
+            if relative.parts[0] == 'skills' and any(part.startswith('.') for part in relative.parts[1:]):
+                continue
+            if path.is_file():
+                expected[relative.as_posix()] = path.read_bytes()
+        with zipfile.ZipFile(archive_path) as archive:
+            entries = [entry for entry in archive.infolist() if not entry.is_dir()]
+            self.assertEqual(len(entries), len(expected))
+            self.assertEqual({entry.filename for entry in entries}, set(expected))
+            for entry in entries:
+                data = archive.read(entry.filename)
+                label = f'{package.name}/{entry.filename}'
+                self.assertTrue(data == expected[entry.filename], f'{label}: stale archive')
+                # Keep invalid UTF-8 bytes without hiding ASCII markers in binary assets.
+                self.check_content(label, data.decode('utf-8', errors='surrogateescape'))
 
 
 if __name__ == '__main__':

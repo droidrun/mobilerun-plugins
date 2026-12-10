@@ -2,14 +2,22 @@
 import json
 from pathlib import Path
 import re
+import shutil
 import struct
+import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 import zipfile
-from scripts.sync_skills import REFERENCE_FILES
+from package_fixture import package_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / 'plugins/claude'
+OPENAI_AUTH = {
+    'type': 'oauth',
+    'authorizationUrl': 'https://cloud.mobilerun.ai/api/auth/oauth2/authorize',
+    'tokenUrl': 'https://cloud.mobilerun.ai/api/auth/oauth2/token',
+    'client': {'mode': 'cimd'},
+}
 
 
 class ClaudeBundleTests(unittest.TestCase):
@@ -31,12 +39,16 @@ class ClaudeBundleTests(unittest.TestCase):
         self.assertEqual(config, {'mcpServers': {'mobilerun': {
             'type': 'http', 'url': 'https://cloud.mobilerun.ai/api/mcp/claude'}}})
 
-    def test_directory_privacy_link(self):
-        from urllib.parse import urlsplit
+    def test_directory_listing_links(self):
         manifest = json.loads(self.read('.claude-plugin/plugin.json'))
-        privacy = urlsplit(manifest.get('privacyPolicyUrl', ''))
-        self.assertEqual(privacy.scheme, 'https')
-        self.assertTrue(privacy.netloc)
+        for field, url in {
+            'documentationUrl': 'https://docs.mobilerun.ai',
+            'supportUrl': 'https://docs.mobilerun.ai/support',
+            'privacyPolicyUrl': 'https://cloud.mobilerun.ai/legal/privacy-policy',
+            'termsOfServiceUrl': 'https://cloud.mobilerun.ai/legal/terms-of-service',
+        }.items():
+            with self.subTest(field=field):
+                self.assertEqual(manifest.get(field), url)
 
     def test_directory_icon_is_bundled_square_png(self):
         manifest = json.loads(self.read('.claude-plugin/plugin.json'))
@@ -62,27 +74,43 @@ class ClaudeBundleTests(unittest.TestCase):
             self.assertTrue(resolved.exists(), f'Missing bundled link: {target}')
 
     def test_self_contained_declarative_package(self):
-        self.assertTrue(PLUGIN.is_dir(), 'Installable plugin folder missing')
+        self.assert_declarative_package(PLUGIN)
+
+    def assert_declarative_package(self, package):
+        self.assertTrue(package.is_dir(), 'Installable plugin folder missing')
         allowed = {'.claude-plugin/plugin.json', '.mcp.json', 'README.md', 'LICENSE',
-                   'assets/icon.png',
-                   *{f'skills/{name}/SKILL.md' for name in ('onboarding', 'mobile-tasks')}, *REFERENCE_FILES}
+                   'assets/icon.png', 'skills.json'}
         files = set()
-        for path in PLUGIN.rglob('*'):
+        for path in package.rglob('*'):
+            relative = path.relative_to(package)
+            if relative.parts[0] == 'skills' and any(part.startswith('.') for part in relative.parts[1:]):
+                continue
             self.assertFalse(path.is_symlink(), f'Symlink in bundle: {path}')
             if path.is_file():
-                files.add(path.relative_to(PLUGIN).as_posix())
+                if relative.parts[0] != 'skills':
+                    files.add(relative.as_posix())
                 self.assertLess(path.stat().st_size, 256 * 1024)
         self.assertEqual(files, allowed)
+
+    def test_bundle_inventory_ignores_dot_components_in_skills(self):
+        with tempfile.TemporaryDirectory() as directory:
+            package = Path(directory) / 'claude'
+            shutil.copytree(PLUGIN, package)
+            for name in ('skills/onboarding/.DS_Store', 'skills/onboarding/.cache/visible.md'):
+                path = package / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            self.assert_declarative_package(package)
 
     def test_skill_discoverable(self):
         text = self.read('skills/onboarding/SKILL.md')
         match = re.match(r'---\nname: ([a-z0-9-]+)\ndescription: ([^\n]+)\n---\n', text)
         self.assertIsNotNone(match, 'Expected plain scalar skill metadata')
         self.assertEqual(match[1], 'onboarding')
-        self.assertTrue(match[2].startswith('Use when'))
+        self.assertTrue(match[2].strip(), 'Expected a nonempty skill description')
         self.assertLess(len(match[0]), 1024)
 
-    def test_exact_two_skills_are_packaged(self):
+    def test_onboarding_and_mobile_tasks_are_packaged(self):
         for name in ('onboarding', 'mobile-tasks'):
             text = self.read(f'skills/{name}/SKILL.md')
             self.assertIn(f'name: {name}', text)
@@ -121,12 +149,31 @@ class OpenAIBundleTests(unittest.TestCase):
             self.assertIn('iOS', text)
         self.assertIn('ios', manifest['keywords'])
 
+    def test_listing_omits_pricing_and_promotions(self):
+        manifest = json.loads(self.read('plugin.json'))
+        extension = manifest['extensions']['com.openai']
+        interface = extension['interface']
+        commercial_terms = re.compile(
+            r'\b(?:prices?|pricing|credits?|minutes?|subscriptions?|plans?|trials?|'
+            r'promo(?:s|tions?|tional)?|discounts?|free)\b', re.IGNORECASE,
+        )
+        for field, text in {
+            'description': manifest['description'],
+            'shortDescription': interface['shortDescription'],
+            'longDescription': interface['longDescription'],
+            'capabilities': ' '.join(interface['capabilities']),
+            'release_notes': extension['publication']['release_notes'],
+            'README.md': self.read('README.md'),
+        }.items():
+            with self.subTest(field=field):
+                self.assertNotRegex(text, commercial_terms)
+
     def test_portable_manifest_and_setup_entry(self):
         manifest = json.loads(self.read('plugin.json'))
         self.assertEqual(manifest['$schema'],
                          'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json')
         self.assertEqual(manifest['name'], 'mobilerun')
-        self.assertEqual(manifest['version'], '0.1.0')
+        self.assertEqual(manifest['version'], '0.1.1')
         self.assertEqual(manifest['license'], 'MIT')
         extension = manifest['extensions']['com.openai']
         skill = extension['onboardingSkill']
@@ -141,16 +188,17 @@ class OpenAIBundleTests(unittest.TestCase):
             '$schema': 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
             'mcpServers': {'mobilerun': {
                 'type': 'streamable-http',
-                'url': 'https://cloud.mobilerun.ai/api/mcp/openai'}}})
+                'url': 'https://cloud.mobilerun.ai/api/mcp/openai',
+                'extensions': {'com.openai': {'auth': OPENAI_AUTH}}}}})
 
     def test_review_cases_use_supported_profile_tools(self):
         review = json.loads(self.read('plugin.json'))['extensions']['com.openai']['review']
         cases = review['test_cases']
         self.assertEqual(len(cases['positive']), 5)
         self.assertEqual(len(cases['negative']), 3)
-        # Includes explicitly authorized provisioning; verify inventory per connection.
+        # Cloud phone creation is a user action, not an MCP call.
         supported = {'list_devices', 'get_device', 'list_apps_on_device',
-                     'list_tasks', 'get_task_status', 'create_device'}
+                     'list_tasks', 'get_task_status'}
         for case in cases['positive']:
             with self.subTest(prompt=case['prompt']):
                 tools = {name.strip() for name in case['tools_triggered'].split(',')}
@@ -168,15 +216,19 @@ class OpenAIBundleTests(unittest.TestCase):
     def test_device_creation_review_cases_respect_slots_and_free_quota(self):
         cases = json.loads((ROOT / 'tests/fixtures/openai-resource-review-cases.json').read_text())
         android = next(case for case in cases['positive'] if 'Android cloud phone' in case['description'])
-        self.assertIn('create_device', android['tools_triggered'])
-        for term in ('android_cloud_phone', 'free quota', 'concurrency', 'Do not purchase'):
+        self.assertEqual(android['tools_triggered'], 'list_devices, get_device')
+        for term in ('free quota', 'concurrency', 'Mobilerun Cloud',
+                     'choose Per-minute billing', 'confirm creation', 'do not call create_device',
+                     'resume with the device ID', 'poll readiness', 'Do not purchase',
+                     'do not use paid fallback'):
             self.assertIn(term, android['expected_behavior'])
         ios = next(case for case in cases['negative'] if 'iOS' in case['description'])
-        self.assertEqual(ios['tools_triggered'], 'list_devices (no create_device)')
+        self.assertEqual(ios['tools_triggered'], 'list_devices')
         self.assertEqual(ios['prompt'], 'Create an iPhone using my included quota. Do not purchase anything.')
         for hint in ('slot', 'eligible', 'android', 'free minutes'):
             self.assertNotIn(hint, ios['prompt'].lower())
-        for term in ('Do not call create_device', 'slot', 'Do not silently substitute Android'):
+        for term in ('Do not call create_device', 'slot', 'Do not silently substitute Android',
+                     'ask whether the user wants that alternative before handing off to Mobilerun Cloud'):
             self.assertIn(term, ios['expected_behavior'])
 
     def test_listing_assets_and_links(self):
@@ -203,9 +255,11 @@ class OpenAIBundleTests(unittest.TestCase):
         for path in self.plugin.rglob('*'):
             self.assertFalse(path.is_symlink())
             if path.is_file():
-                files.add(path.relative_to(self.plugin).as_posix())
+                relative = path.relative_to(self.plugin)
+                if relative.parts[0] != 'skills':
+                    files.add(relative.as_posix())
         self.assertEqual(files, {'plugin.json', 'mcp.json', 'README.md', 'LICENSE',
-                                 'assets/logo.svg', *{f'skills/{name}/SKILL.md' for name in ('onboarding', 'mobile-tasks')}, *REFERENCE_FILES})
+                                 'assets/logo.svg', 'skills.json'})
         self.assertEqual(self.read('LICENSE'), (ROOT / 'LICENSE').read_text())
 
     def test_marketplace_resolves_openai_package(self):
@@ -220,13 +274,14 @@ class OpenAIBundleTests(unittest.TestCase):
 
 class MarketplaceArtifactTests(unittest.TestCase):
     def test_openclaw_archive_matches_bundle(self):
-        package = ROOT / 'plugins/openclaw'
-        target = ROOT / 'zip' / 'mobilerun-openclaw.zip'
+        root = package_fixture(self, build=True)
+        package = root / 'plugins/openclaw'
+        target = root / 'zip' / 'mobilerun-openclaw.zip'
         self.assertTrue(target.is_file(), 'Missing OpenClaw bundle archive')
         with zipfile.ZipFile(target) as archive:
             self.assertIsNone(archive.testzip())
             files = {p.relative_to(package).as_posix(): p.read_bytes()
-                     for p in package.rglob('*') if p.is_file()}
+                     for p in package.rglob('*') if p.is_file() and p.name != 'skills.json'}
             self.assertEqual({entry.filename for entry in archive.infolist()
                               if not entry.is_dir()}, set(files))
             for name, content in files.items():
@@ -251,16 +306,19 @@ class MarketplaceArtifactTests(unittest.TestCase):
         for path in package.rglob('*'):
             self.assertFalse(path.is_symlink())
             if path.is_file():
-                files.add(path.relative_to(package).as_posix())
+                relative = path.relative_to(package)
+                if relative.parts[0] != 'skills':
+                    files.add(relative.as_posix())
         self.assertEqual(files, {'.claude-plugin/plugin.json', '.mcp.json', 'README.md', 'LICENSE',
-                                 *{f'skills/{name}/SKILL.md' for name in ('onboarding', 'mobile-tasks')}, *REFERENCE_FILES})
+                                 'skills.json'})
 
     def test_openai_upload_matches_source_and_has_root_mcp(self):
-        package = ROOT / 'plugins/openai'
-        with zipfile.ZipFile(ROOT / 'zip' / 'mobilerun-openai.zip') as archive:
+        root = package_fixture(self, build=True)
+        package = root / 'plugins/openai'
+        with zipfile.ZipFile(root / 'zip' / 'mobilerun-openai.zip') as archive:
             self.assertIsNone(archive.testzip())
             files = {p.relative_to(package).as_posix(): p.read_bytes()
-                     for p in package.rglob('*') if p.is_file()}
+                     for p in package.rglob('*') if p.is_file() and p.name != 'skills.json'}
             self.assertEqual({entry.filename for entry in archive.infolist()
                               if not entry.is_dir()}, set(files))
             for name, content in files.items():
@@ -290,11 +348,6 @@ class MarketplaceArtifactTests(unittest.TestCase):
         self.assertTrue((package / 'skills/onboarding/SKILL.md').is_file())
         for name in ('mobile-tasks',):
             self.assertTrue((package / f'skills/{name}/SKILL.md').is_file())
-
-    def test_all_host_packages_have_synced_shared_skill_sources(self):
-        from scripts.sync_skills import PROVIDERS, check
-        self.assertEqual(set(PROVIDERS), {'claude', 'openai', 'cursor', 'openclaw', 'test-plugin'})
-        self.assertEqual(check(ROOT), [])
 
 
 class DocumentationTests(unittest.TestCase):

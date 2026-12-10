@@ -20,11 +20,10 @@ class ReadmeSkillInventoryTests(unittest.TestCase):
                               'evidence-based testing'):
                     self.assertNotIn(stale, text)
 
-    def test_repository_overview_describes_same_skills_for_each_provider(self):
+    def test_repository_overview_names_shared_entry_points(self):
         text = (ROOT / 'README.md').read_text().lower()
         for skill in SKILLS:
             self.assertIn(skill, text)
-        self.assertIn('all providers', text)
 
 
 if __name__ == '__main__':

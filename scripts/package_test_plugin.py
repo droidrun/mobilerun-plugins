@@ -1,5 +1,6 @@
 """Export Test Plugin's runtime package with the local stdio bridge and no credentials."""
 import argparse
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -7,34 +8,42 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.sync_skills import check as check_shared_skills
-from scripts.sync_skills import _regular_file, _replace_section, REFERENCE_FILES
+from scripts.packaging.branding import brand_test_manifest
+from scripts.packaging.skill_assets import include_test_skill_file
+from scripts.sync_skills import regular_file, safe_path, skill_contents, skill_drift
+
 DISTRIBUTION_FILES = (
     'plugin.json', 'mcp.json', 'README.md', 'LICENSE',
     'scripts/local-mcp.mjs', 'scripts/setup-local-auth.mjs',
-    'skills/onboarding/SKILL.md', 'skills/mobile-tasks/SKILL.md',
-    *REFERENCE_FILES,
 )
 
 
-def package_plugin(package: Path, destination: Path) -> None:
+def package_plugin(package: Path, destination: Path) -> int:
     package = Path(package).absolute()
     destination = Path(destination).absolute()
-    if package.is_symlink():
-        raise ValueError('Plugin directory must not be a symlink')
+    skills = skill_contents(ROOT, ROOT / 'plugins/test-plugin')
+    updates, extras = skill_drift(package, skills)
+    if updates or extras:
+        raise ValueError('Shared skills are out of sync; run python3 scripts/sync_skills.py: '
+                         + ', '.join(str(path.relative_to(package)) for path in (*updates, *extras)))
     contents = {}
     # Validate and read every allowlisted file before touching an existing ZIP.
     for name in DISTRIBUTION_FILES:
-        path = package / name
-        if any(part.is_symlink() for part in (path, *path.parents)
-               if part == package or package in part.parents):
-            raise ValueError(f'Refusing symlinked distribution file: {name}')
-        if not path.is_file() or not path.resolve().is_relative_to(package.resolve()):
-            raise ValueError(f'Missing regular distribution file: {name}')
-        data = path.read_bytes()
+        data = regular_file(package, name).read_bytes()
         if not data:
             raise ValueError(f'Empty distribution file: {name}')
         contents[name] = data
+    contents.update((name, data) for name, data in skills.items() if include_test_skill_file(name))
+    manifest = json.loads(contents['plugin.json'])
+    logo = brand_test_manifest(manifest)
+    manifest['description'] = 'Local MCP via stdio bridge (test)'
+    manifest['extensions']['com.openai']['interface']['shortDescription'] = manifest['description']
+    config = json.loads(contents['mcp.json'])
+    server, = config['mcpServers'].values()
+    config['mcpServers'] = {manifest['name']: server}
+    contents['plugin.json'] = (json.dumps(manifest, indent=2) + '\n').encode()
+    contents['mcp.json'] = (json.dumps(config, indent=2) + '\n').encode()
+    contents[logo] = regular_file(ROOT / 'plugins/openai', logo).read_bytes()
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=destination.parent, prefix='.test-plugin-', suffix='.zip', delete=False) as file:
         temporary = Path(file.name)
@@ -51,6 +60,7 @@ def package_plugin(package: Path, destination: Path) -> None:
         temporary.replace(destination)
     finally:
         temporary.unlink(missing_ok=True)
+    return len(contents)
 
 
 def main(argv=None) -> int:
@@ -59,31 +69,26 @@ def main(argv=None) -> int:
     parser.add_argument('--output', type=Path, default=ROOT / 'zip/test-plugin.zip')
     args = parser.parse_args(argv)
     try:
-        pending = check_shared_skills(ROOT)
+        if '..' in args.package.parts:
+            raise ValueError(f'Unsafe package path: {args.package}')
+        package = args.package.absolute()
+        if not package.is_relative_to(ROOT):
+            # Resolve only the prefix above the repo (e.g. macOS /var), never
+            # the repo-relative suffix. Check that suffix for symlinks below.
+            for parent in reversed(package.parents):
+                if parent.resolve() == ROOT:
+                    if parent.is_symlink():
+                        raise ValueError(f'Refusing symlink to repository root: {parent}')
+                    package = ROOT / package.relative_to(parent)
+                    break
+            else:
+                raise ValueError(f'Package path is outside repository: {args.package}')
+        package = safe_path(ROOT, package.relative_to(ROOT))
+        count = package_plugin(package, args.output)
     except (OSError, ValueError) as error:
-        print(f'Shared skill check failed: {error}', file=sys.stderr)
+        print(f'Cannot build Test Plugin: {error}', file=sys.stderr)
         return 1
-    if pending:
-        print('Shared skills are out of sync; run python3 scripts/sync_skills.py', file=sys.stderr)
-        return 1
-    try:
-        onboarding = _regular_file(args.package, 'skills/onboarding/SKILL.md').read_text()
-        canonical = _regular_file(ROOT, 'shared/onboarding-first-device.md').read_text()
-        if onboarding != _replace_section(onboarding, canonical, str(args.package)):
-            raise ValueError('Selected package shared skills are out of sync')
-        for skill in ('mobile-tasks',):
-            content = _regular_file(args.package, f'skills/{skill}/SKILL.md').read_text()
-            expected = _regular_file(ROOT, f'shared/skills/{skill}/SKILL.md').read_text()
-            if content != expected:
-                raise ValueError('Selected package shared skills are out of sync')
-        for name in REFERENCE_FILES:
-            if _regular_file(args.package, name).read_bytes() != _regular_file(ROOT, f'shared/{name}').read_bytes():
-                raise ValueError('Selected package shared skills are out of sync')
-    except (OSError, ValueError) as error:
-        print(f'Shared skill check failed: {error}', file=sys.stderr)
-        return 1
-    package_plugin(args.package, args.output)
-    print(f'Built {args.output.name}: {len(DISTRIBUTION_FILES)} runtime files, {args.output.stat().st_size:,} bytes')
+    print(f'Built {args.output.name}: {count} runtime files, {args.output.stat().st_size:,} bytes')
     return 0
 
 

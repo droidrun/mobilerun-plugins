@@ -8,6 +8,9 @@ import tempfile
 import unittest
 import zipfile
 
+from package_fixture import package_fixture
+from scripts.sync_skills import skill_contents
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'testing/mcp/package_plugins.py'
 URL = 'https://example.test/mcp/openai'
@@ -19,6 +22,7 @@ class MCPTestPackageTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('mcp_test_package_builder', SCRIPT)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
+        module.ROOT = package_fixture(self)
         return module
 
     def test_builds_both_provider_formats_and_current_skills(self):
@@ -34,18 +38,31 @@ class MCPTestPackageTests(unittest.TestCase):
                     self.assertIsNone(archive.testzip())
                     claude = 'claude' in output.name
                     config = json.loads(archive.read('.mcp.json' if claude else 'mcp.json'))
-                    server, = config['mcpServers'].values()
-                    self.assertEqual(server, {'type': 'http' if claude else 'streamable-http', 'url': URL})
+                    self.assertEqual(config['mcpServers'], {
+                        'mobilerun-test': {'type': 'http' if claude else 'streamable-http', 'url': URL},
+                    })
                     manifest = json.loads(archive.read('.claude-plugin/plugin.json' if claude else 'plugin.json'))
+                    self.assertEqual(manifest['name'], 'mobilerun-test')
                     self.assertEqual(manifest['version'], '0.4.0')
-                    self.assertIn('skills/onboarding/SKILL.md', archive.namelist())
-                    self.assertIn('skills/mobile-tasks/SKILL.md', archive.namelist())
-                    self.assertFalse(any('workflow-automation' in n or n.startswith('scripts/')
-                                         for n in archive.namelist()))
-                    onboarding = archive.read('skills/onboarding/SKILL.md').decode()
-                    self.assertIn('No client authentication', onboarding)
-                    self.assertNotIn('complete browser sign-in', onboarding)
-                    self.assertIn('ChatGPT Work' if not claude else 'Claude', archive.read('README.md').decode())
+                    if claude:
+                        self.assertEqual(manifest['displayName'], 'Mobilerun (Test)')
+                        self.assertEqual(manifest['icon'], 'assets/icon.png')
+                        self.assertEqual(archive.read('assets/icon.png'),
+                                         (ROOT / 'plugins/claude/assets/icon.png').read_bytes())
+                    else:
+                        interface = manifest['extensions']['com.openai']['interface']
+                        self.assertEqual(interface['displayName'], 'Mobilerun (Test)')
+                        self.assertEqual(interface['logo'], './assets/logo.svg')
+                        self.assertEqual(interface['composerIcon'], './assets/logo.svg')
+                        self.assertEqual(archive.read('assets/logo.svg'),
+                                         (ROOT / 'plugins/openai/assets/logo.svg').read_bytes())
+                    self.assertCountEqual([name for name in archive.namelist() if name.startswith('skills/')],
+                                          [name for name in skill_contents(builder.ROOT, builder.ROOT / 'plugins/test-plugin')
+                                           if not Path(name).match('skills/*/agents/openai.yaml')])
+                    self.assertIn('skills/mobile-tasks/references/tasks.md', archive.namelist())
+                    self.assertFalse(any(n.startswith('scripts/') for n in archive.namelist()))
+                    readme = archive.read('README.md').decode()
+                    self.assertIn('ChatGPT Work' if not claude else 'Claude', readme)
         self.assertEqual(before, {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in before})
 
     def test_invalid_urls_fail_without_touching_outputs(self):
@@ -61,6 +78,21 @@ class MCPTestPackageTests(unittest.TestCase):
                 with self.subTest(url=url), self.assertRaises(ValueError):
                     builder.build_packages(url, Path(folder))
                 self.assertEqual(output.read_bytes(), b'keep')
+
+    def test_remote_builds_without_excluded_shared_onboarding(self):
+        builder = self.load_builder()
+        source = builder.ROOT / 'plugins/test-plugin'
+        # A synchronized fixture with no onboarding in the test plugin's inventory.
+        (source / 'skills.json').write_text(json.dumps({'profile': 'openai', 'exclude': ['onboarding']}))
+        (source / 'skills/onboarding/SKILL.md').unlink()
+        (source / 'skills/onboarding/LICENSE').unlink()
+        (source / 'skills/onboarding').rmdir()
+        for output in builder.build_packages(URL, builder.ROOT / 'zip'):
+            with self.subTest(output=output), zipfile.ZipFile(output) as archive:
+                self.assertNotIn('skills/onboarding/SKILL.md', archive.namelist())
+                if 'openai' in output.name:
+                    manifest = json.loads(archive.read('plugin.json'))
+                    self.assertNotIn('onboardingSkill', manifest['extensions']['com.openai'])
 
     def test_deterministic_allowlisted_output_and_no_standard_zip_overwrite(self):
         builder = self.load_builder()

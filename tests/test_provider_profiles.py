@@ -4,6 +4,8 @@ from pathlib import Path
 import unittest
 import zipfile
 
+from package_fixture import package_fixture
+
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = {
     'claude': ('.mcp.json', 'claude'),
@@ -20,6 +22,9 @@ class ProviderProfileTests(unittest.TestCase):
         for package, (config, profile) in PACKAGES.items():
             with self.subTest(package=package):
                 servers = json.loads((ROOT/'plugins'/package/config).read_text())['mcpServers']
+                skills = json.loads((ROOT/'plugins'/package/'skills.json').read_text())
+                self.assertEqual(skills, {'profile': 'openai' if profile == 'local' else profile or 'full',
+                                          'exclude': []})
                 self.assertEqual(len(servers), 1)
                 server = next(iter(servers.values()))
                 if profile == 'local':
@@ -34,24 +39,25 @@ class ProviderProfileTests(unittest.TestCase):
                     self.assertNotIn('headers', server)
 
     def test_zip_exports_match_provider_connections(self):
+        root = package_fixture(self, build=True)
         for package, (config, profile) in PACKAGES.items():
             with self.subTest(package=package):
                 filename = 'test-plugin.zip' if package == 'test-plugin' else f'mobilerun-{package}.zip'
-                path = ROOT/'zip'/filename
+                path = root/'zip'/filename
                 self.assertTrue(path.is_file(), f'Missing refreshed archive: {filename}')
                 with zipfile.ZipFile(path) as archive:
                     self.assertIsNone(archive.testzip())
-                    self.assertEqual(archive.read(config), (ROOT/'plugins'/package/config).read_bytes())
-                    server = next(iter(json.loads(archive.read(config))['mcpServers'].values()))
+                    source_config = (ROOT/'plugins'/package/config).read_bytes()
+                    servers = json.loads(archive.read(config))['mcpServers']
                     if profile == 'local':
-                        self.assertEqual(server['type'], 'stdio')
-                        self.assertEqual(server['args'], ['${PLUGIN_ROOT}/scripts/local-mcp.mjs'])
+                        self.assertEqual(servers, {'mobilerun-test': json.loads(source_config)['mcpServers']['test-plugin']})
                         self.assertEqual(archive.read('scripts/local-mcp.mjs'),
                                          (ROOT/'plugins'/package/'scripts/local-mcp.mjs').read_bytes())
                         self.assertIn(b'http://localhost:8080/mcp/openai', archive.read('scripts/local-mcp.mjs'))
                     else:
+                        self.assertEqual(archive.read(config), source_config)
                         expected = 'https://cloud.mobilerun.ai/api/mcp' + (f'/{profile}' if profile else '')
-                        self.assertEqual(server['url'], expected)
+                        self.assertEqual(next(iter(servers.values()))['url'], expected)
 
 
 if __name__ == '__main__':

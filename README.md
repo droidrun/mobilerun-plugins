@@ -11,7 +11,16 @@ Mobilerun integration packages organized by agent provider. The provider package
 | Mobilerun | Cursor | [Cursor-native package and local installation](plugins/cursor/README.md) |
 | Mobilerun | OpenClaw | [Compatible MCP bundle and publication preflight](plugins/openclaw/README.md) |
 
-All providers include the same two practical skills: `onboarding` for host connection and first-device setup, and `mobile-tasks` for device/app control and bounded agent tasks. Their MCP server tools perform the operations; tasks and devices can consume credits or minutes. Claude selects `https://cloud.mobilerun.ai/api/mcp/claude`; OpenAI selects `https://cloud.mobilerun.ai/api/mcp/openai`. Cursor and OpenClaw retain `https://cloud.mobilerun.ai/api/mcp` until their dedicated profiles are available. Mobilerun documents [browser OAuth](https://docs.mobilerun.ai/mcp-server#oauth-authentication). Credentials are not bundled.
+Providers bundle skills selected for their MCP profile. Start with `onboarding` for host connection and first-device setup, or `mobile-tasks` for device/app control and bounded agent tasks. Their MCP server tools perform the operations.
+
+Packaged MCP endpoints (not live host verification):
+
+- Claude: `https://cloud.mobilerun.ai/api/mcp/claude`
+- OpenAI: `https://cloud.mobilerun.ai/api/mcp/openai`
+- Cursor: `https://cloud.mobilerun.ai/api/mcp/cursor`
+- OpenClaw: `https://cloud.mobilerun.ai/api/mcp` (`full` skills, matching the server's default policy)
+
+Mobilerun documents [browser OAuth](https://docs.mobilerun.ai/mcp-server#oauth-authentication). Credentials are not bundled.
 
 ## Test package
 
@@ -41,19 +50,36 @@ See the [provider overview](docs/providers.md) for package formats and verificat
 
 ## Check locally
 
+### Sync the bundled skills
+
+Edit `mcp/shared/<skill>/` or `mcp/<profile>/<skill>/` in [droidrun/skills](https://github.com/droidrun/skills), not the generated copies. Each plugin's `skills.json` selects a profile and lists any shared skill folder names to exclude. A profile skill replaces the entire shared folder of the same name, even if the shared one is excluded. Unknown profiles or shared exclusions fail validation. Update any plugin manifest references when removing a skill. Profile README files and dotfiles are not bundled. From the repository root:
+
+```bash
+python3 scripts/sync_skills.py          # Initialize the submodule if needed and copy the pinned skills
+python3 scripts/sync_skills.py --check  # Check pin and all five bundles without fetching or writing
+```
+
+To move the pin, push the canonical changes in the skills repository, then run `python3 scripts/sync_skills.py --ref <full-sha-or-branch>`. Review the reported commit, then stage the new gitlink and generated copies together before running `--check`. The script never stages changes.
+
+After changing `exclude`, run sync before committing the config and generated copies together. With or without `--ref`, sync removes retired files only if they match the previous selection from the starting pin and the config at `HEAD`. If validation rejects a candidate, sync restores the prior pinned commit before changing any bundle. If Git blocks the restore, preserve local changes and follow the printed recovery command. ZIP builders use the same inventory and never invoke Git. Test ZIPs omit `agents/openai.yaml` declarations so the test connector is not replaced by a production dependency.
+
+### Build and validate the packages
+
 The production provider packages need no dependency installation or compilation. ZIPs are generated locally and are not committed. Build the four production archives independently of Test Plugin:
 
 ```bash
 python3 scripts/package_plugins.py
 ```
 
-The local adapter and credential setup helper belong only to Test Plugin, not production. Build its separate archive explicitly before running the full repository test suite:
+The local adapter and credential setup helper belong only to Test Plugin, not production. Build its separate archive explicitly when needed:
 
 ```bash
 python3 scripts/package_test_plugin.py
 ```
 
-Then validate the generated artifacts and source:
+Use `--package <path>` to build from a different directory inside this checkout. The directory cannot be reached through a symlink inside the repo or a `..` path. The builder still resolves skills using `plugins/test-plugin/skills.json`; the alternate directory must match that selection byte for byte.
+
+The unit suite builds and checks archives with offline fixtures. To check the suite and validate the live checkout's Claude package format locally:
 
 ```bash
 python3 -B -m unittest discover -s tests -v
