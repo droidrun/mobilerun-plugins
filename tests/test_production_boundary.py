@@ -148,7 +148,11 @@ class ProductionBoundaryTests(unittest.TestCase):
                                  b'OpenAI fleet skill.\r\n' if provider == 'openai'
                                  else (self.root / CANONICAL / 'device-fleet/SKILL.md').read_bytes())
                 for skill in ('onboarding', 'mobile-tasks'):
-                    self.assertEqual(archive.read(f'skills/{skill}/agents/openai.yaml'), declaration)
+                    name = f'skills/{skill}/agents/openai.yaml'
+                    if provider == 'openai':
+                        self.assertEqual(archive.read(name), declaration)
+                    else:
+                        self.assertNotIn(name, archive.namelist())
 
     def test_selected_test_package_is_checked_and_exported_without_git(self):
         package = self.root / 'custom'
