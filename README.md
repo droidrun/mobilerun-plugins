@@ -19,7 +19,7 @@ Packaged MCP endpoints (not live host verification):
 - Claude: `https://cloud.mobilerun.ai/api/mcp/claude`
 - OpenAI: `https://cloud.mobilerun.ai/api/mcp/openai`
 - Cursor: `https://cloud.mobilerun.ai/api/mcp/cursor`
-- OpenClaw: `https://cloud.mobilerun.ai/api/mcp` (`full` skills, matching the server's default policy)
+- OpenClaw: `https://cloud.mobilerun.ai/api/mcp/openclaw` (`openclaw` skills)
 - Hermes: `https://cloud.mobilerun.ai/api/mcp/hermes` (`openclaw` skills)
 
 Mobilerun documents [browser OAuth](https://docs.mobilerun.ai/mcp-server#oauth-authentication). Credentials are not bundled.

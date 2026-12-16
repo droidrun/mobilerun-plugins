@@ -299,7 +299,7 @@ class MarketplaceArtifactTests(unittest.TestCase):
         self.assertRegex(manifest['version'], r'^\d+\.\d+\.\d+$')
         self.assertEqual(json.loads((package / '.mcp.json').read_text()), {
             'mcpServers': {'mobilerun': {
-                'url': 'https://cloud.mobilerun.ai/api/mcp',
+                'url': 'https://cloud.mobilerun.ai/api/mcp/openclaw',
                 'transport': 'streamable-http'}}})
         self.assertEqual((package / 'LICENSE').read_text(), (ROOT / 'LICENSE').read_text())
         files = set()
