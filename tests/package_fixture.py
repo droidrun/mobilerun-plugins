@@ -17,7 +17,7 @@ def package_fixture(test, *, build=False):
     shutil.copytree(ROOT / 'plugins', root / 'plugins', ignore=shutil.ignore_patterns('skills'))
     shutil.copytree(ROOT / 'scripts', root / 'scripts', ignore=shutil.ignore_patterns('__pycache__'))
     mcp = root / CANONICAL / 'mcp'
-    for profile in ('claude', 'cursor', 'full', 'openai'):
+    for profile in ('claude', 'cursor', 'full', 'openai', 'openclaw'):
         (mcp / profile).mkdir(parents=True)
         (mcp / profile / 'README.md').write_text('Profile guidance, not a skill.\n')
     for skill in ('onboarding', 'mobile-tasks', 'account-and-billing', 'device-fleet'):

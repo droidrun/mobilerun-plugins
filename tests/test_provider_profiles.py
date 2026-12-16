@@ -13,17 +13,28 @@ PACKAGES = {
     'openai': ('mcp.json', 'openai'),
     # OpenClaw retains the base route pending its dedicated profile.
     'openclaw': ('.mcp.json', None),
+    'hermes': ('mcp.json', 'hermes'),
     'test-plugin': ('mcp.json', 'local'),
 }
 
 
 class ProviderProfileTests(unittest.TestCase):
+    def test_hermes_gates_remote_calls_and_bundles_skills(self):
+        package = ROOT / 'plugins/hermes'
+        manifest = json.loads((package / 'plugin.json').read_text())
+        self.assertEqual(manifest['extensions']['com.nousresearch.hermes']['servers'],
+                         {'mobilerun': {'trust': 'untrusted'}})
+        self.assertEqual(json.loads((package / 'mcp.json').read_text())['mcpServers']['mobilerun']['type'],
+                         'streamable-http')
+        for skill in ('onboarding', 'mobile-tasks'):
+            self.assertTrue((package / 'skills' / skill / 'SKILL.md').is_file())
+
     def test_every_package_selects_its_public_provider_profile(self):
         for package, (config, profile) in PACKAGES.items():
             with self.subTest(package=package):
                 servers = json.loads((ROOT/'plugins'/package/config).read_text())['mcpServers']
                 skills = json.loads((ROOT/'plugins'/package/'skills.json').read_text())
-                self.assertEqual(skills, {'profile': 'openai' if profile == 'local' else profile or 'full',
+                self.assertEqual(skills, {'profile': 'openai' if profile == 'local' else 'openclaw' if profile == 'hermes' else profile or 'full',
                                           'exclude': []})
                 self.assertEqual(len(servers), 1)
                 server = next(iter(servers.values()))

@@ -14,7 +14,7 @@ from scripts import sync_skills as sync
 PIN = 'a' * 40
 NEXT = 'b' * 40
 VENDOR = 'vendor/mobilerun-skills'
-PROVIDERS = ('claude', 'cursor', 'openai', 'openclaw', 'test-plugin')
+PROVIDERS = ('claude', 'cursor', 'openai', 'openclaw', 'hermes', 'test-plugin')
 FILES = ('onboarding/SKILL.md', 'onboarding/LICENSE', 'mobile-tasks/SKILL.md',
          'mobile-tasks/LICENSE', 'mobile-tasks/references/tasks.md',
          'mobile-tasks/references/device-controls.md', 'mobile-tasks/references/features.md')

@@ -15,6 +15,7 @@ FILES = {
     'openai': ('plugin.json', 'mcp.json', 'README.md', 'LICENSE', 'assets/logo.svg'),
     'cursor': ('.cursor-plugin/plugin.json', 'mcp.json', 'README.md', 'LICENSE', 'assets/logo.svg'),
     'openclaw': ('.claude-plugin/plugin.json', '.mcp.json', 'README.md', 'LICENSE'),
+    'hermes': ('plugin.json', 'mcp.json', 'README.md', 'LICENSE'),
 }
 HOST = 'https://cloud.mobilerun.ai/api/mcp'
 CONNECTORS = {
@@ -31,6 +32,7 @@ CONNECTORS = {
     },
     'cursor': {'url': HOST + '/cursor'},
     'openclaw': {'transport': 'streamable-http', 'url': HOST},
+    'hermes': {'type': 'streamable-http', 'url': HOST + '/hermes'},
 }
 
 
@@ -51,7 +53,7 @@ def export_provider(provider: str) -> Path:
     config_name = '.mcp.json' if provider in ('claude', 'openclaw') else 'mcp.json'
     config = json.loads(contents[config_name])
     expected = {'mcpServers': {'mobilerun': CONNECTORS[provider]}}
-    if provider == 'openai':
+    if provider in ('openai', 'hermes'):
         expected['$schema'] = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json'
     if config != expected:
         raise ValueError(f'Invalid hosted MCP configuration in {provider}: {config_name}')

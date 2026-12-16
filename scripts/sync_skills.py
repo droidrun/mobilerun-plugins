@@ -9,7 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 CANONICAL = 'vendor/mobilerun-skills'
-PROVIDERS = ('claude', 'cursor', 'openai', 'openclaw', 'test-plugin')
+PROVIDERS = ('claude', 'cursor', 'openai', 'openclaw', 'hermes', 'test-plugin')
 SHARED = 'mcp/shared'
 INIT = ('submodule', 'update', '--init', '--', CANONICAL)
 DETACH = ('checkout', '--detach', '--no-overwrite-ignore', '--no-recurse-submodules')

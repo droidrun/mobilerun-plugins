@@ -10,6 +10,7 @@ Mobilerun integration packages organized by agent provider. The provider package
 | Mobilerun | OpenAI / ChatGPT and Codex | [Bundle, local marketplace, and submission instructions](plugins/openai/README.md) |
 | Mobilerun | Cursor | [Cursor-native package and local installation](plugins/cursor/README.md) |
 | Mobilerun | OpenClaw | [Compatible MCP bundle and publication preflight](plugins/openclaw/README.md) |
+| Mobilerun | Hermes | [Portable plugin and installation instructions](plugins/hermes/README.md); Cloud profile activation pending |
 
 Providers bundle skills selected for their MCP profile. Start with `onboarding` for host connection and first-device setup, or `mobile-tasks` for device/app control and bounded agent tasks. Their MCP server tools perform the operations.
 
@@ -19,6 +20,7 @@ Packaged MCP endpoints (not live host verification):
 - OpenAI: `https://cloud.mobilerun.ai/api/mcp/openai`
 - Cursor: `https://cloud.mobilerun.ai/api/mcp/cursor`
 - OpenClaw: `https://cloud.mobilerun.ai/api/mcp` (`full` skills, matching the server's default policy)
+- Hermes: `https://cloud.mobilerun.ai/api/mcp/hermes` (`openclaw` skills; Cloud profile activation pending)
 
 Mobilerun documents [browser OAuth](https://docs.mobilerun.ai/mcp-server#oauth-authentication). Credentials are not bundled.
 
@@ -56,7 +58,7 @@ Edit `mcp/shared/<skill>/` or `mcp/<profile>/<skill>/` in [droidrun/skills](http
 
 ```bash
 python3 scripts/sync_skills.py          # Initialize the submodule if needed and copy the pinned skills
-python3 scripts/sync_skills.py --check  # Check pin and all five bundles without fetching or writing
+python3 scripts/sync_skills.py --check  # Check pin and all bundles without fetching or writing
 ```
 
 To move the pin, push the canonical changes in the skills repository, then run `python3 scripts/sync_skills.py --ref <full-sha-or-branch>`. Review the reported commit, then stage the new gitlink and generated copies together before running `--check`. The script never stages changes.
@@ -65,7 +67,7 @@ After changing `exclude`, run sync before committing the config and generated co
 
 ### Build and validate the packages
 
-The production provider packages need no dependency installation or compilation. ZIPs are generated locally and are not committed. Build the four production archives independently of Test Plugin:
+The production provider packages need no dependency installation or compilation. ZIPs are generated locally and are not committed. Build the production archives independently of Test Plugin:
 
 ```bash
 python3 scripts/package_plugins.py
