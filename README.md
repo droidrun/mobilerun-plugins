@@ -52,7 +52,7 @@ See the [provider overview](docs/providers.md) for package formats and verificat
 
 ### Sync the bundled skills
 
-Edit `mcp/shared/<skill>/` or `mcp/<profile>/<skill>/` in [droidrun/skills](https://github.com/droidrun/skills), not the generated copies. Each plugin's `skills.json` selects a profile and lists any shared skill folder names to exclude. A profile skill replaces the entire shared folder of the same name, even if the shared one is excluded. Unknown profiles or shared exclusions fail validation. Update any plugin manifest references when removing a skill. Profile README files and dotfiles are not bundled. From the repository root:
+Edit `mcp/shared/<skill>/` or `mcp/<profile>/<skill>/` in [droidrun/skills](https://github.com/droidrun/skills), not the generated copies. Each plugin's `skills.json` selects a profile and lists any shared skill folder names to exclude. Shared skill `agents/<name>.<ext>` files are copied only when the name matches the plugin profile; profile-specific skills keep their agent files unchanged. A profile skill replaces the entire shared folder of the same name, even if the shared one is excluded. Unknown profiles or shared exclusions fail validation. Update any plugin manifest references when removing a skill. Profile README files and dotfiles are not bundled. From the repository root:
 
 ```bash
 python3 scripts/sync_skills.py          # Initialize the submodule if needed and copy the pinned skills

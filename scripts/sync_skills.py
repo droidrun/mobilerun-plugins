@@ -1,5 +1,6 @@
 """Sync canonical Mobilerun skills; each provider's skills/ tree is fully generated."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -73,7 +74,7 @@ def _source_assets(source: Path) -> tuple[str, ...]:
 
 
 def skill_contents(root: Path, package: Path, *, pin: str | None = None,
-                   config_text: str | None = None) -> dict[str, bytes]:
+                   config_text: str | None = None, previous_selection: bool = False) -> dict[str, bytes]:
     """Resolve one package's inventory, including whole-folder profile overrides."""
     config_path = package / 'skills.json'
     config = json.loads(regular_file(package, 'skills.json').read_bytes() if config_text is None else config_text)
@@ -100,6 +101,12 @@ def skill_contents(root: Path, package: Path, *, pin: str | None = None,
             if unknown := set(exclude) - slugs:
                 raise ValueError(f'{config_path}: unknown shared skill in exclude: {min(unknown)!r}')
             files = [name for name in files if name.split('/', 1)[0] not in exclude]
+            if not previous_selection:
+                files = [name for name in files if len(Path(name).parts) < 3
+                         or Path(name).parts[1] != 'agents'
+                         or (len(Path(name).parts) == 3
+                             and Path(name).name.rpartition('.')[0] == profile
+                             and bool(Path(name).name.rpartition('.')[2]))]
         else:
             merged = {name: data for name, data in merged.items() if name.split('/', 1)[0] not in slugs}
         merged.update((name, regular_file(source, name).read_bytes()) for name in files)
@@ -292,8 +299,27 @@ def _prepare_checkout(root: Path, ref: str | None, *, check_only: bool) -> tuple
                 continue
             if not entry.startswith(('100644 blob ', '100755 blob ')):
                 raise ValueError(f'Expected regular config file in HEAD: {path}')
-            previous[provider] = skill_contents(root, safe_path(root, f'plugins/{provider}'), pin=pin,
-                                                config_text=_git(root, 'show', f'HEAD:{path}'))
+            package = safe_path(root, f'plugins/{provider}')
+            config = _git(root, 'show', f'HEAD:{path}')
+            previous[provider] = skill_contents(root, package, pin=pin, config_text=config)
+            legacy = skill_contents(root, package, pin=pin, config_text=config, previous_selection=True)
+            candidates = legacy.keys() - previous[provider].keys()
+            if candidates:
+                tree = _git(root, 'ls-tree', '-rz', '--full-tree', 'HEAD', '--', f'plugins/{provider}/skills')
+                for entry in tree.split('\0'):
+                    if not entry:
+                        continue
+                    metadata, tracked = entry.split('\t', 1)
+                    mode, kind, oid = metadata.split()
+                    prefix = f'plugins/{provider}/'
+                    name = tracked.removeprefix(prefix)
+                    if not tracked.startswith(prefix) or name not in candidates or kind != 'blob' or mode not in ('100644', '100755'):
+                        continue
+                    data = legacy[name]
+                    digest = hashlib.sha256() if len(oid) == 64 else hashlib.sha1()
+                    digest.update(f'blob {len(data)}\0'.encode() + data)
+                    if digest.hexdigest() == oid:
+                        previous[provider][name] = data
     if ref is not None:
         if not OID.fullmatch(ref):
             ref = f'refs/heads/{ref}'

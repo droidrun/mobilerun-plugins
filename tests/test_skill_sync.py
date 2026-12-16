@@ -3,6 +3,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 import json
+import hashlib
 import subprocess
 import tempfile
 import unittest
@@ -20,6 +21,56 @@ FILES = ('onboarding/SKILL.md', 'onboarding/LICENSE', 'mobile-tasks/SKILL.md',
 
 
 class SkillSyncTests(unittest.TestCase):
+    def test_shared_agents_match_profile_but_profile_agents_are_unfiltered(self):
+        agents = self.vendor / 'mcp/shared/onboarding/agents'
+        agents.mkdir()
+        (agents / 'openai.yaml').write_text('openai')
+        (agents / 'claude.yaml').write_text('claude')
+        (agents / 'claude').write_text('no extension')
+        (agents / 'claude.').write_text('empty extension')
+        (agents / 'notes.md').write_text('notes')
+        override = self.vendor / 'mcp/claude/mobile-tasks'
+        (override / 'agents').mkdir(parents=True)
+        (override / 'SKILL.md').write_text('profile')
+        (override / 'agents/openai.yaml').write_text('profile agent')
+        claude = sync.skill_contents(self.root, self.root / 'plugins/claude')
+        openai = sync.skill_contents(self.root, self.root / 'plugins/openai')
+        self.assertIn('skills/onboarding/agents/claude.yaml', claude)
+        self.assertNotIn('skills/onboarding/agents/claude', claude)
+        self.assertNotIn('skills/onboarding/agents/claude.', claude)
+        self.assertNotIn('skills/onboarding/agents/openai.yaml', claude)
+        self.assertNotIn('skills/onboarding/agents/notes.md', claude)
+        self.assertIn('skills/onboarding/agents/openai.yaml', openai)
+        self.assertNotIn('skills/onboarding/agents/claude.yaml', openai)
+        self.assertIn('skills/mobile-tasks/agents/openai.yaml', claude)
+
+    def test_sync_retires_unmodified_nonmatching_shared_agent(self):
+        name = 'onboarding/agents/openai.yaml'
+        source = self.vendor / sync.SHARED / name
+        source.parent.mkdir()
+        source.write_bytes(b'canonical')
+        self.pinned_files.add(name)
+        target = self.target('claude', name)
+        target.parent.mkdir()
+        target.write_bytes(b'canonical')
+        result, output = self.run_sync()
+        self.assertEqual(result, 0, output)
+        self.assertFalse(target.exists())
+
+    def test_sync_preserves_modified_nonmatching_shared_agent(self):
+        name = 'onboarding/agents/openai.yaml'
+        source = self.vendor / sync.SHARED / name
+        source.parent.mkdir()
+        source.write_bytes(b'canonical')
+        self.pinned_files.add(name)
+        target = self.target('claude', name)
+        target.parent.mkdir()
+        target.write_bytes(b'local edits')
+        result, output = self.run_sync()
+        self.assertEqual(result, 1, output)
+        self.assertIn('Remove extra provider skill entries', output)
+        self.assertEqual(target.read_bytes(), b'local edits')
+
     def test_profile_overrides_entire_skill_and_exclude_only_applies_to_shared(self):
         (self.root / 'plugins/openai/skills.json').write_text(json.dumps({
             'profile': 'openai', 'exclude': ['onboarding', 'mobile-tasks'],
@@ -92,6 +143,13 @@ class SkillSyncTests(unittest.TestCase):
         self.calls.append((cwd, args))
         if cwd == self.root and args == ('ls-files', '--stage', '--', VENDOR):
             value = f'160000 {self.pin} 0\t{VENDOR}\n' if self.pin else ''
+        elif cwd == self.root and args[:5] == ('ls-tree', '-rz', '--full-tree', 'HEAD', '--'):
+            provider = args[5].split('/')[1]
+            name = 'onboarding/agents/openai.yaml'
+            source = self.vendor / sync.SHARED / name
+            data = source.read_bytes()
+            oid = hashlib.sha1(f'blob {len(data)}\0'.encode() + data).hexdigest()
+            value = f'100644 blob {oid}\tplugins/{provider}/skills/{name}\0'
         elif cwd == self.root and args[:3] == ('ls-tree', 'HEAD', '--'):
             value = f'100644 blob {PIN}\t{args[-1]}\n'
         elif cwd == self.root and args[0] == 'show':
@@ -326,6 +384,40 @@ class SkillSyncTests(unittest.TestCase):
     def test_ref_retires_excluded_skill_using_committed_config(self):
         _, candidate = self.seed_git_ref('onboarding/SKILL.md', b'New onboarding')
         self.assert_committed_exclusion('--ref', 'reviewed', expected_head=candidate)
+
+    def test_ref_retires_only_tracked_legacy_agents_matching_pin(self):
+        name = 'onboarding/agents/openai.yaml'
+        source = self.vendor / sync.SHARED / name
+        source.parent.mkdir()
+        source.write_bytes(b'canonical')
+        pin, candidate = self.seed_git_ref('onboarding/SKILL.md', b'new')
+        tracked = self.target('claude', name)
+        untracked = self.target('cursor', name)
+        mismatched = self.target('openclaw', name)
+        for target in (tracked, untracked, mismatched):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b'canonical')
+        mismatched.write_bytes(b'different committed bytes')
+        self.git(self.root, 'add', '--', str(tracked), str(mismatched))
+        self.git(self.root, '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test',
+                 '-c', 'commit.gpgSign=false', 'commit', '-qm', 'Track legacy copy')
+        mismatched.write_bytes(b'canonical')
+        with (mock.patch.object(sync, 'ROOT', self.root),
+              redirect_stdout(StringIO()), redirect_stderr(StringIO()) as stderr):
+            self.assertEqual(sync.main(['--check']), 1)
+            self.assertEqual(sync.main(['--ref', 'reviewed']), 1)
+            self.assertIn('Remove extra provider skill entries', stderr.getvalue())
+            self.assertEqual(untracked.read_bytes(), b'canonical')
+            self.assertEqual(mismatched.read_bytes(), b'canonical')
+            self.assertEqual(tracked.read_bytes(), b'canonical')
+            self.assertEqual(self.git(self.vendor, 'rev-parse', 'HEAD'), pin)
+            untracked.unlink()
+            untracked.parent.rmdir()
+            mismatched.unlink()
+            mismatched.parent.rmdir()
+            self.assertEqual(sync.main(['--ref', 'reviewed']), 0, stderr.getvalue())
+            self.assertFalse(tracked.exists())
+            self.assertEqual(self.git(self.vendor, 'rev-parse', 'HEAD'), candidate)
 
     def test_plain_sync_retires_excluded_skill_using_committed_config(self):
         pin, _ = self.seed_git_ref('onboarding/SKILL.md', b'Unselected onboarding')
