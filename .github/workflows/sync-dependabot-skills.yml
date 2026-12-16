@@ -6,9 +6,6 @@ on:
     paths:
       - vendor/mobilerun-skills
 
-permissions:
-  contents: write
-
 jobs:
   sync:
     if: >-
@@ -16,12 +13,18 @@ jobs:
       github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    concurrency:
+      group: sync-skills-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           submodules: true
+          persist-credentials: false
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -29,7 +32,15 @@ jobs:
         with:
           node-version: '24'
       - name: Regenerate skill copies
-        run: python3 scripts/sync_skills.py
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          new_pin=$(git rev-parse HEAD:vendor/mobilerun-skills)
+          merge_base=$(git merge-base HEAD "$BASE_SHA")
+          git checkout "$merge_base" -- vendor/mobilerun-skills
+          git submodule update --init -- vendor/mobilerun-skills
+          python3 scripts/sync_skills.py --ref "$new_pin"
+          git restore --staged -- vendor/mobilerun-skills
       - name: Check skill sync
         run: python3 scripts/sync_skills.py --check
       - name: Build packages
@@ -41,6 +52,8 @@ jobs:
       - name: Commit regenerated copies
         env:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           git add -A -- plugins/claude/skills plugins/cursor/skills plugins/openai/skills plugins/openclaw/skills plugins/test-plugin/skills
           if git diff --cached --quiet; then
@@ -49,4 +62,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m 'chore(skills): regenerate provider copies'
-          git push origin "HEAD:refs/heads/$HEAD_REF"
+          # shellcheck disable=SC2016 # the helper reads GH_TOKEN at push time
+          git -c credential.helper= \
+            -c 'credential.helper=!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f' \
+            push --force-with-lease="refs/heads/$HEAD_REF:$HEAD_SHA" origin "HEAD:refs/heads/$HEAD_REF"
