@@ -8,7 +8,7 @@ Each package uses a format supported by its intended host. Package availability 
 | OpenAI / ChatGPT | Plugin submission and review | [Portable package implemented](../plugins/openai/README.md), with a repo-local marketplace for desktop testing. Live OAuth, portal scans, reviewer tests and approval remain unverified. |
 | Cursor | Marketplace submission and review | [Cursor-native MCP package](../plugins/cursor/README.md). Local packaging and file installation do not establish client loading, authentication, tool access, or public source availability. |
 | OpenClaw | Portable bundle publication | [Claude-format bundle implemented](../plugins/openclaw/README.md), including onboarding and billing guidance. The package carries skill files, but OpenClaw runtime skill loading is unverified. ClawHub 0.25.1 publish dry-run accepts it as a bundle; standalone inspector rejects the non-native root. Actual install/OAuth/tools, scan, provenance, and publication remain unverified. |
-| Hermes | Plugin catalog | [Portable package](../plugins/hermes/README.md) with an untrusted hosted MCP server and bundled skills. Live install, OAuth, deployment, and catalog approval are unverified. |
+| Hermes | Plugin catalog | [Portable package](../plugins/hermes/README.md) with an untrusted hosted MCP server and bundled skills. Live install, OAuth and tool calls verified; catalog approval pending. |
 
 Only packages present in this repository are listed. Consult each host's current public documentation before installation or submission.
 
@@ -42,6 +42,6 @@ Production packaging (`python3 scripts/package_plugins.py`) builds the hosted pr
 | Test Plugin | `http://localhost:8080/mcp/openai` via stdio bridge | Local server and API key required; live host connection unverified. |
 | Cursor | `/api/mcp/cursor` selected | Dedicated route and OAuth metadata previously returned 404; current deployment and authenticated tool filtering require verification. |
 | OpenClaw | `/api/mcp` retained | `/api/mcp/openclaw` and its OAuth resource metadata returned 404; dedicated profile deferred. |
-| Hermes | `/api/mcp/hermes` selected | Hosted endpoint activation pending; OAuth not yet verified. |
+| Hermes | `/api/mcp/hermes` | Install, OAuth sign-in and tool calls verified in Hermes. |
 
 These checks do not establish authenticated tool access or UI compatibility. OpenClaw uses the base endpoint, not another provider's profile.
