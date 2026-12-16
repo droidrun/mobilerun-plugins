@@ -2,11 +2,11 @@
 
 A compatible MCP bundle for OpenClaw for Android and iOS devices. This is a **Claude-format bundle consumed by OpenClaw**, not a native OpenClaw plugin. Exactly one format marker, `.claude-plugin/plugin.json`, identifies the bundle. Start with `onboarding` for connection and first-device setup, or `mobile-tasks` for device/app control and bounded tasks. OpenClaw skill loading is not tested here. No hooks, local runtime, or dependencies are included.
 
-The root `.mcp.json` declares one hosted server at `https://cloud.mobilerun.ai/api/mcp`, explicitly using `streamable-http` rather than the default SSE transport. Mobilerun documents [browser OAuth](https://docs.mobilerun.ai/mcp-server#oauth-authentication) for this endpoint; use the host's connection flow and do not put credentials in the bundle or chat. OpenClaw runtime authentication remains unverified. Tools, prompts, permissions, and task execution remain on the MCP server. Available tools depend on the authenticated connection and server profile.
+The root `.mcp.json` selects the dedicated `openclaw` profile endpoint at `https://cloud.mobilerun.ai/api/mcp/openclaw`, explicitly using `streamable-http` rather than the default SSE transport. Mobilerun documents [browser OAuth](https://docs.mobilerun.ai/mcp-server#oauth-authentication); use the host's connection flow and do not put credentials in the bundle or chat. OpenClaw runtime authentication remains unverified. Tools, prompts, permissions, and task execution remain on the MCP server. Available tools depend on the authenticated connection and server profile.
 
-The dedicated `/api/mcp/openclaw` route and its OAuth metadata previously returned 404. This package retains the base endpoint, which does not explicitly select the `openclaw` profile and uses the server's configured default (`full` by default). Current deployed routing has not been verified.
+Production routing has not been verified.
 
-`skills.json` selects `full` to match the base route's default. Profile skill folders replace same-named shared folders; `exclude` only removes shared skills. To refresh after an upstream change, run `python3 scripts/sync_skills.py --ref <full-sha-or-branch>` from the repository root. Do not edit generated skills here.
+`skills.json` selects `openclaw` to match the dedicated endpoint. Profile skill folders replace same-named shared folders; `exclude` only removes shared skills. To refresh after an upstream change, run `python3 scripts/sync_skills.py --ref <full-sha-or-branch>` from the repository root. Do not edit generated skills here.
 
 ## Validate and preview publication
 

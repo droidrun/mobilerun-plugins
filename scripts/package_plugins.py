@@ -31,7 +31,7 @@ CONNECTORS = {
         }}},
     },
     'cursor': {'url': HOST + '/cursor'},
-    'openclaw': {'transport': 'streamable-http', 'url': HOST},
+    'openclaw': {'transport': 'streamable-http', 'url': f'{HOST}/openclaw'},
     'hermes': {'type': 'streamable-http', 'url': HOST + '/hermes'},
 }
 

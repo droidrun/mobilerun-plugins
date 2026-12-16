@@ -11,8 +11,7 @@ PACKAGES = {
     'claude': ('.mcp.json', 'claude'),
     'cursor': ('mcp.json', 'cursor'),
     'openai': ('mcp.json', 'openai'),
-    # OpenClaw retains the base route pending its dedicated profile.
-    'openclaw': ('.mcp.json', None),
+    'openclaw': ('.mcp.json', 'openclaw'),
     'hermes': ('mcp.json', 'hermes'),
     'test-plugin': ('mcp.json', 'local'),
 }
@@ -34,7 +33,7 @@ class ProviderProfileTests(unittest.TestCase):
             with self.subTest(package=package):
                 servers = json.loads((ROOT/'plugins'/package/config).read_text())['mcpServers']
                 skills = json.loads((ROOT/'plugins'/package/'skills.json').read_text())
-                self.assertEqual(skills, {'profile': 'openai' if profile == 'local' else 'openclaw' if profile == 'hermes' else profile or 'full',
+                self.assertEqual(skills, {'profile': 'openai' if profile == 'local' else 'openclaw' if profile == 'hermes' else profile,
                                           'exclude': []})
                 self.assertEqual(len(servers), 1)
                 server = next(iter(servers.values()))
@@ -44,7 +43,7 @@ class ProviderProfileTests(unittest.TestCase):
                     self.assertIn('http://localhost:8080/mcp/openai',
                                   (ROOT/'plugins'/package/'scripts/local-mcp.mjs').read_text())
                 else:
-                    expected = 'https://cloud.mobilerun.ai/api/mcp' + (f'/{profile}' if profile else '')
+                    expected = f'https://cloud.mobilerun.ai/api/mcp/{profile}'
                     self.assertEqual(server['url'], expected)
                     self.assertNotIn('command', server)
                     self.assertNotIn('headers', server)
@@ -67,7 +66,7 @@ class ProviderProfileTests(unittest.TestCase):
                         self.assertIn(b'http://localhost:8080/mcp/openai', archive.read('scripts/local-mcp.mjs'))
                     else:
                         self.assertEqual(archive.read(config), source_config)
-                        expected = 'https://cloud.mobilerun.ai/api/mcp' + (f'/{profile}' if profile else '')
+                        expected = f'https://cloud.mobilerun.ai/api/mcp/{profile}'
                         self.assertEqual(next(iter(servers.values()))['url'], expected)
 
 
