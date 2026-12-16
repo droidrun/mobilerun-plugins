@@ -9,7 +9,7 @@ Mobilerun integration packages organized by agent provider. The provider package
 | Mobilerun | Claude chat | [Bundle and installation instructions](plugins/claude/README.md) |
 | Mobilerun | OpenAI / ChatGPT and Codex | [Bundle, local marketplace, and submission instructions](plugins/openai/README.md) |
 | Mobilerun | Cursor | [Cursor-native package and local installation](plugins/cursor/README.md) |
-| Mobilerun | OpenClaw | [Compatible MCP bundle and publication preflight](plugins/openclaw/README.md) |
+| Mobilerun | OpenClaw | [Compatible MCP bundle, installation and setup](plugins/openclaw/README.md) |
 | Mobilerun | Hermes | [Portable plugin and installation instructions](plugins/hermes/README.md) |
 
 Providers bundle skills selected for their MCP profile. Start with `onboarding` for host connection and first-device setup, or `mobile-tasks` for device/app control and bounded agent tasks. Their MCP server tools perform the operations.

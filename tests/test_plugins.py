@@ -273,6 +273,13 @@ class OpenAIBundleTests(unittest.TestCase):
 
 
 class MarketplaceArtifactTests(unittest.TestCase):
+    def test_openclaw_archive_includes_claude_icon(self):
+        root = package_fixture(self, build=True)
+        with zipfile.ZipFile(root / 'zip/mobilerun-openclaw.zip') as archive:
+            self.assertIn('assets/icon.png', archive.namelist())
+            self.assertEqual(archive.read('assets/icon.png'),
+                             (ROOT / 'plugins/claude/assets/icon.png').read_bytes())
+
     def test_openclaw_archive_matches_bundle(self):
         root = package_fixture(self, build=True)
         package = root / 'plugins/openclaw'
@@ -310,7 +317,7 @@ class MarketplaceArtifactTests(unittest.TestCase):
                 if relative.parts[0] != 'skills':
                     files.add(relative.as_posix())
         self.assertEqual(files, {'.claude-plugin/plugin.json', '.mcp.json', 'README.md', 'LICENSE',
-                                 'skills.json'})
+                                 'skills.json', 'assets/icon.png'})
 
     def test_openai_upload_matches_source_and_has_root_mcp(self):
         root = package_fixture(self, build=True)

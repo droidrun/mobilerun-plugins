@@ -62,7 +62,7 @@ class ProductionBoundaryTests(unittest.TestCase):
             'claude': ('.claude-plugin/plugin.json', '.mcp.json', 'assets/icon.png'),
             'openai': ('plugin.json', 'mcp.json', 'assets/logo.svg'),
             'cursor': ('.cursor-plugin/plugin.json', 'mcp.json', 'assets/logo.svg'),
-            'openclaw': ('.claude-plugin/plugin.json', '.mcp.json'),
+            'openclaw': ('.claude-plugin/plugin.json', '.mcp.json', 'assets/icon.png'),
         }
         canonical = self.root / CANONICAL
         skills = [f'skills/{path.relative_to(canonical).as_posix()}'
