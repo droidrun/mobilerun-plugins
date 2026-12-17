@@ -307,7 +307,8 @@ class MarketplaceArtifactTests(unittest.TestCase):
         self.assertEqual(json.loads((package / '.mcp.json').read_text()), {
             'mcpServers': {'mobilerun': {
                 'url': 'https://cloud.mobilerun.ai/api/mcp/openclaw',
-                'transport': 'streamable-http'}}})
+                'transport': 'streamable-http',
+                'auth': 'oauth'}}})
         self.assertEqual((package / 'LICENSE').read_text(), (ROOT / 'LICENSE').read_text())
         files = set()
         for path in package.rglob('*'):
