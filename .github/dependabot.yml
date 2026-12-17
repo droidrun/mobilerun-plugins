@@ -7,3 +7,6 @@ updates:
     open-pull-requests-limit: 1
     commit-message:
       prefix: chore(skills)
+    # Skills bumps should land the same day, not after the 3-day default.
+    cooldown:
+      default-days: 0
