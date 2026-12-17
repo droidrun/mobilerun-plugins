@@ -14,7 +14,7 @@ FILES = {
     'claude': ('.claude-plugin/plugin.json', '.mcp.json', 'README.md', 'LICENSE', 'assets/icon.png'),
     'openai': ('plugin.json', 'mcp.json', 'README.md', 'LICENSE', 'assets/logo.svg'),
     'cursor': ('.cursor-plugin/plugin.json', 'mcp.json', 'README.md', 'LICENSE', 'assets/logo.svg'),
-    'openclaw': ('.claude-plugin/plugin.json', '.mcp.json', 'README.md', 'LICENSE'),
+    'openclaw': ('.claude-plugin/plugin.json', '.mcp.json', 'README.md', 'LICENSE', 'assets/icon.png'),
     'hermes': ('plugin.json', 'mcp.json', 'README.md', 'LICENSE'),
 }
 HOST = 'https://cloud.mobilerun.ai/api/mcp'
@@ -31,7 +31,7 @@ CONNECTORS = {
         }}},
     },
     'cursor': {'url': HOST + '/cursor'},
-    'openclaw': {'transport': 'streamable-http', 'url': f'{HOST}/openclaw'},
+    'openclaw': {'transport': 'streamable-http', 'url': f'{HOST}/openclaw', 'auth': 'oauth'},
     'hermes': {'type': 'streamable-http', 'url': HOST + '/hermes'},
 }
 
